@@ -1,0 +1,7 @@
+__pycache__/
+build/
+dist/
+*.spec
+zapret_manager_config.json
+.instance_port
+error.log
