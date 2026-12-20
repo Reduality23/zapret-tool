@@ -83,12 +83,11 @@ class WebApi:
         }
 
     def select_folder(self):
-        root = Tk()
-        root.withdraw()
-        root.attributes("-topmost", True)
-        folder = filedialog.askdirectory(title="Выберите папку с Zapret от Flowseal")
-        root.destroy()
-        if folder:
+        if not self._app.window:
+            return self.get_init_state()
+        result = self._app.window.create_file_dialog(webview.FOLDER_DIALOG)
+        if result and len(result) > 0:
+            folder = result[0]
             self._app.config["zapret_dir"] = folder
             strats = self._app.controller.get_strategies()
             if strats and self._app.config.get("current_strategy") not in strats:
@@ -96,6 +95,7 @@ class WebApi:
             self._app.save_config()
             self._app.log(f"Выбрана папка: {folder} (стратегий: {len(strats)})", "info")
         return self.get_init_state()
+
 
     def select_strategy(self, bat_name):
         self._app.config["current_strategy"] = bat_name
@@ -189,10 +189,12 @@ class WebApi:
             SC_MAXIMIZE = 0xF030
             SC_RESTORE = 0xF120
 
+            # Флаги для перерисовки рамки DWM без изменения координат (SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED)
+            SWP_FLAGS = 0x0002 | 0x0001 | 0x0004 | 0x0020
+
             is_zoomed = bool(user32.IsZoomed(hwnd))
             base_style = user32.GetWindowLongW(hwnd, GWL_STYLE) & ~WS_MAXIMIZE
 
-            # Включаем системные стили для нативной анимации Windows DWM
             temp_style = base_style | WS_CAPTION | WS_THICKFRAME | WS_MAXIMIZEBOX
             if is_zoomed:
                 temp_style |= WS_MAXIMIZE
@@ -204,6 +206,9 @@ class WebApi:
             else:
                 user32.SendMessageW(hwnd, WM_SYSCOMMAND, SC_MAXIMIZE, 0)
                 user32.SetWindowLongW(hwnd, GWL_STYLE, base_style | WS_MAXIMIZE)
+
+            # Принудительно обновляем геометрию рамки окна в Windows DWM
+            user32.SetWindowPos(hwnd, 0, 0, 0, 0, 0, SWP_FLAGS)
         except Exception:
             if getattr(self._app, "_is_maximized", False):
                 self._app.window.restore()
@@ -211,6 +216,7 @@ class WebApi:
             else:
                 self._app.window.maximize()
                 self._app._is_maximized = True
+
 
 
 
