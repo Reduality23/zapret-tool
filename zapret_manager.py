@@ -5,10 +5,10 @@ import socket
 import ctypes
 import threading
 import subprocess
+import time
 from datetime import datetime, timedelta
 
 import webview
-from tkinter import Tk, filedialog
 from PIL import Image, ImageDraw
 import pystray
 
@@ -32,6 +32,7 @@ DEFAULT_CONFIG = {
     "current_strategy": "",
     "last_full_check": "",
     "auto_apply": True,
+    "strategy_stats": {},
     "test_urls": [
         {"name": "YouTube", "url": "https://youtube.com"},
         {"name": "Discord", "url": "https://discord.com"}
@@ -77,7 +78,10 @@ class WebApi:
             "current_strategy": self._app.config.get("current_strategy", ""),
             "auto_apply": self._app.config.get("auto_apply", True),
             "autostart": self._app.is_autostart_enabled(),
+            "game_filter": self._app.controller.get_game_filter_status(),
+            "ipset_mode": self._app.controller.get_ipset_status(),
             "strategies": self._app.controller.get_strategies(),
+            "stats": self._app.config.get("strategy_stats", {}),
             "running": self._app.controller.is_winws_running(),
             "logs": self._app.logs[-100:]
         }
@@ -93,9 +97,8 @@ class WebApi:
             if strats and self._app.config.get("current_strategy") not in strats:
                 self._app.config["current_strategy"] = strats[0]
             self._app.save_config()
-            self._app.log(f"Выбрана папка: {folder} (стратегий: {len(strats)})", "info")
+            self._app.log(f"Выбрана папка: {folder} (стратегий: {len(strats)})", "info", toast=True)
         return self.get_init_state()
-
 
     def select_strategy(self, bat_name):
         self._app.config["current_strategy"] = bat_name
@@ -103,6 +106,32 @@ class WebApi:
         self._app.log(f"Выбрана стратегия: {bat_name}", "info")
         self._app.start_check(force_full=False)
         return True
+
+    def stop_bypass(self):
+        def _w():
+            self._app.controller.stop_zapret()
+            self._app.log("Обход DPI полностью остановлен.", "err", toast=True)
+        threading.Thread(target=_w, daemon=True).start()
+        return True
+
+    def toggle_game_filter(self, enabled):
+        ok = self._app.controller.set_game_filter(bool(enabled))
+        if ok:
+            state_txt = "включён" if enabled else "выключен"
+            self._app.log(f"Game Filter {state_txt}. Перезапуск...", "info", toast=True)
+            curr = self._app.config.get("current_strategy")
+            if curr and self._app.controller.is_winws_running():
+                threading.Thread(target=self._app.controller.start_strategy, args=(curr, True), daemon=True).start()
+        return self._app.controller.get_game_filter_status()
+
+    def set_ipset(self, mode):
+        ok = self._app.controller.set_ipset_mode(mode)
+        if ok:
+            self._app.log(f"Режим IPSet изменён на: {mode}", "info", toast=True)
+            curr = self._app.config.get("current_strategy")
+            if curr and self._app.controller.is_winws_running():
+                threading.Thread(target=self._app.controller.start_strategy, args=(curr, True), daemon=True).start()
+        return self._app.controller.get_ipset_status()
 
     def set_auto_apply(self, val):
         self._app.config["auto_apply"] = bool(val)
@@ -112,16 +141,27 @@ class WebApi:
     def toggle_autostart(self):
         self._app.toggle_autostart()
         return self._app.is_autostart_enabled()
-
     def install_service(self):
         curr = self._app.config.get("current_strategy")
         if not curr:
-            self._app.log("Сначала выберите стратегию.", "err")
+            self._app.log("Сначала выберите стратегию.", "err", toast=True)
             return
         self._app.log(f"Установка {curr} в Service Manager...", "info")
         def _w():
             ok, msg = self._app.controller.install_to_service_manager(curr)
-            self._app.log(msg, "ok" if ok else "err")
+            self._app.log(msg, "ok" if ok else "err", toast=True)
+        threading.Thread(target=_w, daemon=True).start()
+
+    def check_updates(self):
+        def _w():
+            res = self._app.controller.check_flowseal_updates()
+            if res.get("ok"):
+                if res["latest"] and res["latest"] != res["local"]:
+                    self._app.log(f"Доступна новая версия Zapret: v{res['latest']} (у вас v{res['local']})", "ok", toast=True)
+                else:
+                    self._app.log(f"У вас актуальная версия Zapret (v{res['local']})", "info", toast=True)
+            else:
+                self._app.log("Не удалось проверить обновления на GitHub.", "err", toast=True)
         threading.Thread(target=_w, daemon=True).start()
 
     def run_single_check(self):
@@ -132,15 +172,14 @@ class WebApi:
 
     def stop_check(self):
         self._app.stop_requested = True
-        self._app.log("Остановка тестирования пользователем...", "err")
+        self._app.log("Остановка тестирования пользователем...", "err", toast=True)
 
     def add_domain(self, domain):
         ok, msg = self._app.controller.add_domain_to_list(domain)
-        self._app.log(msg, "ok" if ok else "err")
+        self._app.log(msg, "ok" if ok else "err", toast=True)
         if ok and self._app.config.get("current_strategy"):
             curr = self._app.config["current_strategy"]
-            self._app.log(f"Перезапуск {curr}...", "info")
-            threading.Thread(target=self._app.controller.start_strategy, args=(curr,), daemon=True).start()
+            threading.Thread(target=self._app.controller.start_strategy, args=(curr, True), daemon=True).start()
         return ok
 
     def get_user_domains(self):
@@ -158,10 +197,28 @@ class WebApi:
             return False
         with open(p, "w", encoding="utf-8") as f:
             f.write(text.strip() + "\n")
-        self._app.log("Пользовательский список доменов сохранён.", "ok")
+        self._app.log("Список доменов сохранён.", "ok", toast=True)
         curr = self._app.config.get("current_strategy")
         if curr:
-            threading.Thread(target=self._app.controller.start_strategy, args=(curr,), daemon=True).start()
+            threading.Thread(target=self._app.controller.start_strategy, args=(curr, True), daemon=True).start()
+        return True
+
+    def get_targets_text(self):
+        z_dir = self._app.config.get("zapret_dir", "")
+        p = os.path.join(z_dir, "utils", "targets.txt")
+        if os.path.exists(p):
+            with open(p, "r", encoding="utf-8", errors="ignore") as f:
+                return f.read()
+        return ""
+
+    def save_targets_text(self, text):
+        z_dir = self._app.config.get("zapret_dir", "")
+        p = os.path.join(z_dir, "utils", "targets.txt")
+        if not os.path.exists(os.path.dirname(p)):
+            return False
+        with open(p, "w", encoding="utf-8") as f:
+            f.write(text.strip() + "\n")
+        self._app.log("Список целей проверки (targets.txt) сохранён.", "ok", toast=True)
         return True
 
     def clear_logs(self):
@@ -188,13 +245,10 @@ class WebApi:
             WM_SYSCOMMAND = 0x0112
             SC_MAXIMIZE = 0xF030
             SC_RESTORE = 0xF120
-
-            # Флаги для перерисовки рамки DWM без изменения координат (SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED)
             SWP_FLAGS = 0x0002 | 0x0001 | 0x0004 | 0x0020
 
             is_zoomed = bool(user32.IsZoomed(hwnd))
             base_style = user32.GetWindowLongW(hwnd, GWL_STYLE) & ~WS_MAXIMIZE
-
             temp_style = base_style | WS_CAPTION | WS_THICKFRAME | WS_MAXIMIZEBOX
             if is_zoomed:
                 temp_style |= WS_MAXIMIZE
@@ -207,7 +261,6 @@ class WebApi:
                 user32.SendMessageW(hwnd, WM_SYSCOMMAND, SC_MAXIMIZE, 0)
                 user32.SetWindowLongW(hwnd, GWL_STYLE, base_style | WS_MAXIMIZE)
 
-            # Принудительно обновляем геометрию рамки окна в Windows DWM
             user32.SetWindowPos(hwnd, 0, 0, 0, 0, 0, SWP_FLAGS)
         except Exception:
             if getattr(self._app, "_is_maximized", False):
@@ -216,22 +269,90 @@ class WebApi:
             else:
                 self._app.window.maximize()
                 self._app._is_maximized = True
+                
+    def move_win(self, x, y):
+        if self._app.window:
+            self._app.window.move(int(x), int(y))
+
+    def restore_at_cursor(self, cursor_x, cursor_y):
+        if not self._app.window:
+            return
+        try:
+            user32 = ctypes.windll.user32
+            hwnd = user32.FindWindowW(None, "Zapret Auto-Manager")
+            if hwnd:
+                GWL_STYLE = -16
+                WS_MAXIMIZE = 0x01000000
+                style = user32.GetWindowLongW(hwnd, GWL_STYLE) & ~WS_MAXIMIZE
+                user32.SetWindowLongW(hwnd, GWL_STYLE, style)
+                user32.SetWindowPos(hwnd, 0, 0, 0, 0, 0, 0x0002 | 0x0001 | 0x0004 | 0x0020)
+        except Exception:
+            pass
+        w, h = 960, 680
+        new_x = max(0, int(cursor_x - w // 2))
+        new_y = max(0, int(cursor_y - 18))
+        self._app.window.resize(w, h)
+        self._app.window.move(new_x, new_y)
+        return {"x": new_x, "y": new_y}
 
 
+                
+    def start_drag(self):
+        if not self._app.window:
+            return
+        try:
+            user32 = ctypes.windll.user32
+            hwnd = user32.FindWindowW(None, "Zapret Auto-Manager")
+            if not hwnd:
+                return
+
+            GWL_STYLE = -16
+            WS_CAPTION = 0x00C00000
+            WS_THICKFRAME = 0x00040000
+            WS_MAXIMIZEBOX = 0x00010000
+            WS_MAXIMIZE = 0x01000000
+            WM_NCLBUTTONDOWN = 0x00A1
+            HTCAPTION = 2
+            SWP_FLAGS = 0x0002 | 0x0001 | 0x0004 | 0x0020
+
+            is_zoomed = bool(user32.IsZoomed(hwnd))
+            base_style = user32.GetWindowLongW(hwnd, GWL_STYLE) & ~WS_MAXIMIZE
+
+            # Временно даём окну системные флаги, чтобы Windows сама отработала Aero Snap и выход из полного экрана
+            temp_style = base_style | WS_CAPTION | WS_THICKFRAME | WS_MAXIMIZEBOX
+            if is_zoomed:
+                temp_style |= WS_MAXIMIZE
+            user32.SetWindowLongW(hwnd, GWL_STYLE, temp_style)
+
+            user32.ReleaseCapture()
+            user32.SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0)
+
+            # После отпускания мыши фиксируем итоговое состояние окна
+            now_zoomed = bool(user32.IsZoomed(hwnd))
+            user32.SetWindowLongW(hwnd, GWL_STYLE, base_style | (WS_MAXIMIZE if now_zoomed else 0))
+            user32.SetWindowPos(hwnd, 0, 0, 0, 0, 0, SWP_FLAGS)
+        except Exception:
+            pass
+
+    def set_theme(self, theme_name):
+        self._app.config["theme"] = theme_name
+        self._app.save_config()
+        return True
 
 
-            
     def resize_win(self, w, h):
         if self._app.window:
             self._app.window.resize(int(w), int(h))
 
-
     def hide_to_tray(self):
         if self._app.window:
+            self._app._hidden_at = time.time()
             self._app.window.hide()
+
 class BackendApp:
     def __init__(self, start_minimized=False):
         self.config = self.load_config()
+        self.config["strategy_stats"] = {}  # Всегда начинаем сессию с чистого списка без вчерашнего пинга
         self.controller = ZapretController(self.config)
         self.tester = NetworkTester()
         self.is_testing = False
@@ -247,6 +368,22 @@ class BackendApp:
             log_cb=self.log,
             is_testing_cb=lambda: self.is_testing
         )
+        
+        
+        
+    def show_window(self):
+        if not self.window:
+            return
+        hidden_at = getattr(self, "_hidden_at", None)
+        # Если программа была скрыта в трее больше 30 минут (1800 сек) — сбрасываем старый пинг
+        if hidden_at and (time.time() - hidden_at > 1800):
+            self.config["strategy_stats"] = {}
+            self.save_config()
+            self._js("window.onStatsUpdated && window.onStatsUpdated({})")
+        self._hidden_at = None
+        self.window.show()
+        self.window.restore()
+
 
     def load_config(self):
         if os.path.exists(CONFIG_FILE):
@@ -264,9 +401,9 @@ class BackendApp:
         with open(CONFIG_FILE, "w", encoding="utf-8") as f:
             json.dump(self.config, f, indent=4, ensure_ascii=False)
 
-    def log(self, text, tag="info"):
+    def log(self, text, tag="info", toast=False):
         ts = datetime.now().strftime("%H:%M:%S")
-        entry = {"time": ts, "text": text, "tag": tag}
+        entry = {"time": ts, "text": text, "tag": tag, "toast": toast}
         self.logs.append(entry)
         self._js(f"window.onNewLog && window.onNewLog({json.dumps(entry, ensure_ascii=False)})")
 
@@ -284,7 +421,7 @@ class BackendApp:
     def toggle_autostart(self):
         if self.is_autostart_enabled():
             subprocess.run(["schtasks", "/Delete", "/TN", TASK_NAME, "/F"], capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
-            self.log("Автозапуск с Windows отключён.", "info")
+            self.log("Автозапуск с Windows отключён.", "info", toast=True)
         else:
             if getattr(sys, "frozen", False):
                 cmd = f'"{sys.executable}" --minimized'
@@ -298,9 +435,9 @@ class BackendApp:
                 capture_output=True, encoding="cp866", errors="ignore", creationflags=subprocess.CREATE_NO_WINDOW
             )
             if r.returncode == 0:
-                self.log("Автозапуск с Windows включён (с правами админа и стартом в трей).", "ok")
+                self.log("Автозапуск включён (с правами админа и стартом в трей).", "ok", toast=True)
             else:
-                self.log(f"Ошибка автозапуска: {r.stderr or r.stdout}", "err")
+                self.log(f"Ошибка автозапуска: {r.stderr or r.stdout}", "err", toast=True)
 
     def start_check(self, force_full=False):
         if self.is_testing:
@@ -314,33 +451,46 @@ class BackendApp:
         try:
             strats = self.controller.get_strategies()
             if not strats:
-                self.log("Папка Zapret не настроена или стратегии не найдены.", "err")
+                self.log("Папка Zapret не настроена или стратегии не найдены.", "err", toast=True)
                 return
 
             curr = self.config.get("current_strategy") or strats[0]
             urls = self.tester.load_targets_from_zapret(self.config.get("zapret_dir", ""), self.config["test_urls"])
+            stats_map = self.config.setdefault("strategy_stats", {})
 
             if not force_full:
                 self.log(f"Проверка стратегии: {curr}...", "info")
                 self._js("window.onTestState && window.onTestState(true, 35, 'Запуск...')")
-                if not self.controller.start_strategy(curr):
-                    self.log(f"Ошибка запуска {curr}: {self.controller.last_error}", "err")
+                if not self.controller.start_strategy(curr, sync_service=True):
+                    self.log(f"Ошибка запуска {curr}: {self.controller.last_error}", "err", toast=True)
 
                 self._js("window.onTestState && window.onTestState(true, 70, 'Тест сети...')")
-                res = self.tester.run_tests(urls)
+                res = self.tester.run_tests(urls, check_base_net=True)
                 self._js("window.onTestState && window.onTestState(true, 100, '')")
 
                 if not res["internet_ok"]:
-                    self.log("Нет базового подключения к интернету (ya.ru).", "err")
+                    self.log("Нет базового подключения к интернету (ya.ru).", "err", toast=True)
                     return
+
+                stats_map[curr] = {"passed": res["passed"], "total": res["total"], "ping": res["avg_ping"], "results": res["results"]}
+                self.save_config()
+                self._js(f"window.onStatsUpdated && window.onStatsUpdated({json.dumps(stats_map, ensure_ascii=False)})")
+
+
                 if res["passed"] == res["total"]:
-                    self.log(f"УСПЕХ: {curr} работает ({res['passed']}/{res['total']}) | Пинг: {res['avg_ping']} мс", "ok")
+                    self.log(f"УСПЕХ: {curr} ({res['passed']}/{res['total']}) | Пинг: {res['avg_ping']} мс", "ok", toast=True)
                     if not self.config.get("last_full_check"):
                         self.config["last_full_check"] = datetime.now().isoformat()
                         self.save_config()
                     return
                 failed = [x["name"] for x in res["results"] if not x["ok"]]
-                self.log(f"Сбой ({', '.join(failed)}). Запускаю полный подбор...", "err")
+                self.log(f"Сбой ({', '.join(failed)}). Запускаю полный подбор...", "err", toast=True)
+            else:
+                # Проверяем базовый интернет один раз перед началом полного перебора
+                base_chk = self.tester.run_tests([], check_base_net=True)
+                if not base_chk["internet_ok"]:
+                    self.log("Нет базового подключения к интернету (ya.ru).", "err", toast=True)
+                    return
 
             table = []
             total = len(strats)
@@ -351,19 +501,21 @@ class BackendApp:
                 self._js(f"window.onTestState && window.onTestState(true, {pct}, '[{idx}/{total}] {s}')")
                 self.log(f"[{idx}/{total}] Тестирую: {s}...", "info")
 
-                if not self.controller.start_strategy(s):
+                if not self.controller.start_strategy(s, sync_service=False):
                     self.log(f" -> {s}: winws.exe не стартовал", "err")
+                    stats_map[s] = {"passed": 0, "total": len(urls), "ping": 9999, "results": []}
                     table.append({"strategy": s, "passed": 0, "total": len(urls), "avg_ping": 9999, "results": []})
+                    self._js(f"window.onStatsUpdated && window.onStatsUpdated({json.dumps(stats_map, ensure_ascii=False)})")
                     continue
 
-                res = self.tester.run_tests(urls)
-                if not res["internet_ok"]:
-                    self.log("Интернет пропал во время теста. Остановка.", "err")
-                    return
-
+                res = self.tester.run_tests(urls, check_base_net=False)
                 tag = "ok" if res["passed"] == res["total"] else "info"
                 self.log(f" -> {s}: {res['passed']}/{res['total']} раб. | Пинг: {res['avg_ping']} мс", tag)
+
+                stats_map[s] = {"passed": res["passed"], "total": res["total"], "ping": res["avg_ping"], "results": res["results"]}
                 table.append({"strategy": s, "passed": res["passed"], "total": res["total"], "avg_ping": res["avg_ping"], "results": res["results"]})
+                self._js(f"window.onStatsUpdated && window.onStatsUpdated({json.dumps(stats_map, ensure_ascii=False)})")
+
 
             if not table:
                 return
@@ -372,10 +524,11 @@ class BackendApp:
             best = table[0]
             self.config["last_full_check"] = datetime.now().isoformat()
             self.save_config()
+            self._js(f"window.onStatsUpdated && window.onStatsUpdated({json.dumps(stats_map, ensure_ascii=False)})")
 
             if self.config.get("auto_apply", True):
-                self.log(f"Применяю лучшую: {best['strategy']}", "ok")
-                self.controller.start_strategy(best["strategy"])
+                self.log(f"Применяю лучшую: {best['strategy']}", "ok", toast=True)
+                self.controller.start_strategy(best["strategy"], sync_service=True)
                 self.config["current_strategy"] = best["strategy"]
                 self.save_config()
 
@@ -386,6 +539,7 @@ class BackendApp:
             self.is_testing = False
             self.stop_requested = False
             self._js("window.onTestState && window.onTestState(false, 0, '')")
+
     def background_loops(self):
         def _loop():
             while True:
@@ -432,12 +586,15 @@ class BackendApp:
 
     def quit_app(self):
         self.tray.stop()
+        self.config["strategy_stats"] = {}
+        self.save_config()
         if os.path.exists(PORT_FILE):
             try:
                 os.remove(PORT_FILE)
             except Exception:
                 pass
         os._exit(0)
+
 
 if __name__ == "__main__":
     minimized = "--minimized" in sys.argv
@@ -457,9 +614,9 @@ if __name__ == "__main__":
         "Zapret Auto-Manager",
         url=html_path,
         js_api=api,
-        width=920,
-        height=650,
-        min_size=(820, 580),
+        width=960,
+        height=680,
+        min_size=(840, 600),
         resizable=True,
         frameless=True,
         easy_drag=False,

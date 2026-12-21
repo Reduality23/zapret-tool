@@ -4,31 +4,93 @@
 <meta charset="UTF-8">
 <title>Zapret Auto-Manager</title>
 <style>
+  /* 1. AMOLED / Onyx (как в Discord) */
   :root {
-    --bg: #0b0b0e;
-    --sidebar: #0e0e12;
-    --card: rgba(24, 24, 30, 0.72);
-    --card-hover: rgba(34, 34, 42, 0.88);
-    --border: rgba(255, 255, 255, 0.08);
-    --text: #f4f4f6;
-    --muted: #8e8e9a;
-    --accent: #3b82f6;
-    --accent-hover: #2563eb;
-    --ok: #4ade80;
-    --err: #f87171;
-    --warn: #facc15;
+    --bg: #0c0c0e;
+    --sidebar: #08080a;
+    --card: #131316;
+    --card-hover: #1a1a1f;
+    --border: #1e1e23;
+    --text: #ececef;
+    --muted: #84848e;
+    --accent: #5865f2;
+    --accent-hover: #4752c4;
+    --ok: #23a55a;
+    --err: #f23f43;
+    --warn: #f0b232;
+    --input-bg: #0e0e11;
+    --btn-bg: rgba(255, 255, 255, 0.05);
+    --btn-hover: rgba(255, 255, 255, 0.1);
     --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  /* Тёмная (как в Discord) */
+  [data-theme="dark"] {
+    --bg: #1e1f22;
+    --sidebar: #111214;
+    --card: rgba(43, 45, 49, 0.78);
+    --card-hover: rgba(53, 55, 60, 0.9);
+    --border: rgba(255, 255, 255, 0.08);
+    --text: #f2f3f5;
+    --muted: #949ba4;
+  }
+
+  /* Светлая (как в Windows 11) */
+  [data-theme="light"] {
+    --bg: #f3f4f6;
+    --sidebar: #e5e7eb;
+    --card: rgba(255, 255, 255, 0.85);
+    --card-hover: rgba(249, 250, 251, 0.98);
+    --border: rgba(0, 0, 0, 0.09);
+    --text: #111827;
+    --muted: #6b7280;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, sans-serif; user-select: none; }
+  body {
+    background: var(--bg) !important;
+    color: var(--text) !important;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    position: relative;
+    transition: background 0.25s var(--ease), color 0.25s var(--ease);
+  }
+  [data-theme="amoled"] body, :root:not([data-theme]) body {
+    background: radial-gradient(circle at 75% 20%, #171a26 0%, #0b0b0e 60%) !important;
+  }
+  [data-theme="light"] .titlebar { background: rgba(243, 244, 246, 0.92); }
+  [data-theme="light"] .btn { background: rgba(0, 0, 0, 0.06); }
+  [data-theme="light"] .btn:hover:not(:disabled) { background: rgba(0, 0, 0, 0.12); }
+  [data-theme="light"] .btn-primary { background: var(--accent); color: #fff; }
+  [data-theme="light"] .strat-item { background: rgba(0, 0, 0, 0.03); }
+  [data-theme="light"] .strat-item:hover { background: rgba(0, 0, 0, 0.07); }
+  [data-theme="light"] .modal-card { background: #ffffff !important; }
+  [data-theme="light"] textarea, [data-theme="light"] #logBox, [data-theme="light"] input[type="text"], [data-theme="light"] .seg-group {
+    background: rgba(0, 0, 0, 0.05) !important;
+    color: var(--text);
+  }
+
+  /* Обновляем фон окна под переменные темы */
+  body { background: var(--bg); }
+  [data-theme="amoled"] body, :root:not([data-theme]) body {
+    background: radial-gradient(circle at 75% 20%, #171a26 0%, #0b0b0e 60%);
+  }
+  [data-theme="light"] .titlebar { background: rgba(243, 244, 246, 0.9); }
+  [data-theme="light"] textarea, [data-theme="light"] #logBox, [data-theme="light"] input[type="text"], [data-theme="light"] .seg-group {
+    background: rgba(0, 0, 0, 0.05) !important;
+    color: var(--text);
   }
   * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, sans-serif; user-select: none; }
   body { background: radial-gradient(circle at 75% 20%, #171a26 0%, var(--bg) 60%); color: var(--text); height: 100vh; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--border); position: relative; }
 
-  /* Кастомные скроллбары */
   ::-webkit-scrollbar { width: 6px; height: 6px; }
   ::-webkit-scrollbar-track { background: transparent; }
-  ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.12); border-radius: 4px; transition: background 0.2s; }
+  ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.12); border-radius: 4px; }
   ::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.25); }
 
-  /* Верхняя панель окна (pywebview-drag-region включает нативное перетаскивание) */
   .titlebar { height: 40px; display: flex; align-items: center; justify-content: space-between; padding: 0 14px; border-bottom: 1px solid var(--border); background: rgba(11, 11, 14, 0.85); }
   .titlebar-left { display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 600; flex: 1; height: 100%; }
   .badge { font-size: 11px; padding: 2px 9px; border-radius: 12px; background: rgba(255,255,255,0.06); color: var(--muted); display: flex; align-items: center; gap: 6px; transition: all 0.3s var(--ease); }
@@ -36,78 +98,119 @@
   .badge.stopped { background: rgba(248, 113, 113, 0.12); color: var(--err); }
   .win-controls { display: flex; gap: 6px; z-index: 10; }
   .win-btn { width: 28px; height: 26px; border: none; background: transparent; color: var(--muted); border-radius: 6px; cursor: pointer; font-size: 13px; transition: all 0.2s var(--ease); display: flex; align-items: center; justify-content: center; }
-  .win-btn:hover { background: rgba(255,255,255,0.1); color: var(--text); transform: scale(1.05); }
+  .win-btn:hover { background: rgba(255,255,255,0.1); color: var(--text); }
   .win-btn.close:hover { background: #dc2626; color: #fff; }
 
-  /* Основная сетка */
   .layout { display: flex; flex: 1; overflow: hidden; }
   .sidebar { width: 62px; background: var(--sidebar); border-right: 1px solid var(--border); display: flex; flex-direction: column; align-items: center; padding: 14px 0; gap: 10px; }
   .nav-btn { width: 42px; height: 42px; border-radius: 10px; border: 1px solid transparent; background: transparent; color: var(--muted); cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.25s var(--ease); }
-  .nav-btn:hover { background: rgba(255,255,255,0.06); color: var(--text); transform: translateY(-1px); }
+  .nav-btn:hover { background: rgba(255,255,255,0.06); color: var(--text); }
   .nav-btn.active { background: rgba(59, 130, 246, 0.16); border-color: rgba(59, 130, 246, 0.4); color: var(--accent); box-shadow: 0 4px 12px rgba(59, 130, 246, 0.15); }
   .nav-btn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; }
 
-  .content { flex: 1; padding: 20px 24px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; position: relative; }
-  .tab { display: none; flex-direction: column; gap: 14px; height: 100%; opacity: 0; transform: translateY(8px); }
-  .tab.active { display: flex; animation: tabFadeIn 0.32s var(--ease) forwards; }
-  @keyframes tabFadeIn {
-    to { opacity: 1; transform: translateY(0); }
-  }
-  body.win-animating .layout {
-    animation: winPop 0.28s var(--ease);
-  }
-  @keyframes winPop {
-    0% { opacity: 0.7; transform: scale(0.985); }
-    100% { opacity: 1; transform: scale(1); }
-  }
+  .content { flex: 1; padding: 18px 22px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; position: relative; }
+  .tab { display: none; flex-direction: column; gap: 12px; height: 100%; }
+  .tab.active { display: flex; animation: tabFadeIn 0.25s var(--ease); }
+  @keyframes tabFadeIn { from { opacity: 0.4; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
 
-
-  /* Стеклянные карточки */
-  .card { background: var(--card); backdrop-filter: blur(16px); border: 1px solid var(--border); border-radius: 12px; padding: 14px 18px; transition: border-color 0.25s var(--ease), box-shadow 0.25s var(--ease); }
+  .card { background: var(--card); backdrop-filter: blur(16px); border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px; transition: border-color 0.25s var(--ease); }
   .card:hover { border-color: rgba(255, 255, 255, 0.13); }
-  .row-between { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-  .card-title { font-size: 14px; font-weight: 600; }
-  .card-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .row-between { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .card-title { font-size: 13.5px; font-weight: 600; }
+  .card-sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
 
-  /* Кнопки */
-  .btn { padding: 7px 14px; border-radius: 8px; border: 1px solid var(--border); background: rgba(255,255,255,0.06); color: var(--text); font-size: 12px; font-weight: 600; cursor: pointer; transition: all 0.2s var(--ease); display: inline-flex; align-items: center; gap: 6px; }
+  .btn { padding: 6px 12px; border-radius: 8px; border: 1px solid var(--border); background: rgba(255,255,255,0.06); color: var(--text); font-size: 12px; font-weight: 600; cursor: pointer; transition: all 0.2s var(--ease); display: inline-flex; align-items: center; gap: 6px; }
   .btn:hover:not(:disabled) { background: rgba(255,255,255,0.12); transform: translateY(-1px); }
-  .btn:active:not(:disabled) { transform: translateY(0) scale(0.98); }
   .btn:disabled { opacity: 0.45; cursor: not-allowed; }
   .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
   .btn-primary:hover:not(:disabled) { background: var(--accent-hover); box-shadow: 0 4px 14px rgba(59, 130, 246, 0.35); }
-  .btn-danger { background: rgba(220, 38, 38, 0.2); border-color: rgba(220, 38, 38, 0.4); color: var(--err); }
-  .btn-danger:hover:not(:disabled) { background: rgba(220, 38, 38, 0.35); }
+  .btn-danger { background: rgba(220, 38, 38, 0.18); border-color: rgba(220, 38, 38, 0.38); color: var(--err); }
+  .btn-danger:hover:not(:disabled) { background: rgba(220, 38, 38, 0.32); }
   .btn-ok { background: rgba(74, 222, 128, 0.15); border-color: rgba(74, 222, 128, 0.35); color: var(--ok); }
 
-  /* Прогресс-бар */
-  .progress-wrap { width: 100%; height: 6px; background: rgba(255,255,255,0.06); border-radius: 4px; overflow: hidden; margin-top: 10px; }
-  .progress-fill { height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent), #60a5fa); transition: width 0.35s var(--ease); }
+  .seg-group { display: inline-flex; background: rgba(0,0,0,0.35); border: 1px solid var(--border); border-radius: 8px; padding: 2px; }
+  .seg-btn { padding: 4px 10px; border-radius: 6px; border: none; background: transparent; color: var(--muted); font-size: 11.5px; font-weight: 600; cursor: pointer; transition: 0.2s; }
+  .seg-btn.active { background: rgba(255,255,255,0.12); color: var(--text); }
 
-  /* Список стратегий */
+  .progress-wrap { width: 100%; height: 5px; background: rgba(255,255,255,0.06); border-radius: 4px; overflow: hidden; margin-bottom: 10px; }
+  .progress-fill { height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent), #60a5fa); transition: width 0.3s var(--ease); }
+
   .strat-list { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; flex: 1; padding-right: 4px; }
-  .strat-item { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-radius: 9px; background: rgba(255,255,255,0.03); border: 1px solid var(--border); cursor: pointer; transition: all 0.2s var(--ease); font-size: 13px; }
+  .strat-item { display: flex; align-items: center; justify-content: space-between; padding: 9px 14px; border-radius: 9px; background: rgba(255,255,255,0.03); border: 1px solid var(--border); cursor: pointer; transition: all 0.2s var(--ease); font-size: 13px; }
   .strat-item:hover { background: var(--card-hover); transform: translateX(3px); }
   .strat-item.selected { border-color: var(--accent); background: rgba(59, 130, 246, 0.14); font-weight: 600; }
   .strat-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); transition: all 0.25s var(--ease); }
-  .strat-item.selected .strat-dot { background: var(--accent); box-shadow: 0 0 10px var(--accent); transform: scale(1.15); }
+  .strat-item.selected .strat-dot { background: var(--accent); box-shadow: 0 0 10px var(--accent); }
+  .stat-pill { font-family: Consolas, monospace; font-size: 11px; padding: 2px 8px; border-radius: 6px; background: rgba(255,255,255,0.05); color: var(--muted); }
+  .stat-pill.ok { background: rgba(74, 222, 128, 0.12); color: var(--ok); }
+  .stat-pill.warn { background: rgba(250, 204, 21, 0.12); color: var(--warn); }
+  .stat-pill.err { background: rgba(248, 113, 113, 0.12); color: var(--err); }
 
-  /* Плавные модальные окна */
   .modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.72); backdrop-filter: blur(8px); display: flex; align-items: center; justify-content: center; opacity: 0; pointer-events: none; transition: opacity 0.25s var(--ease); }
   .modal-backdrop.open { opacity: 1; pointer-events: auto; }
   .modal-card { transform: scale(0.94) translateY(10px); transition: transform 0.28s var(--ease); }
   .modal-backdrop.open .modal-card { transform: scale(1) translateY(0); }
 
-  /* Невидимые зоны растягивания окна по краям */
+  .toast-container { position: fixed; bottom: 16px; right: 16px; display: flex; flex-direction: column; gap: 8px; z-index: 9000; pointer-events: none; }
+  .toast { background: rgba(22, 22, 28, 0.94); backdrop-filter: blur(12px); border: 1px solid var(--border); border-left: 3px solid var(--accent); color: var(--text); padding: 10px 14px; border-radius: 8px; font-size: 12px; box-shadow: 0 8px 24px rgba(0,0,0,0.45); animation: toastIn 0.28s var(--ease) forwards; max-width: 340px; }
+  .toast.ok { border-left-color: var(--ok); }
+  .toast.err { border-left-color: var(--err); }
+  @keyframes toastIn { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
+
   .resize-edge { position: fixed; z-index: 9999; }
   .resize-r { top: 40px; right: 0; width: 6px; bottom: 10px; cursor: ew-resize; }
   .resize-b { left: 0; right: 10px; bottom: 0; height: 6px; cursor: ns-resize; }
   .resize-br { right: 0; bottom: 0; width: 12px; height: 12px; cursor: nwse-resize; }
+
+  /* Всплывающее меню выбора темы */
+  .theme-menu {
+    position: fixed;
+    left: 70px;
+    bottom: 14px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 175px;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+    opacity: 0;
+    transform: translateX(-8px) scale(0.96);
+    pointer-events: none;
+    transition: all 0.2s var(--ease);
+    z-index: 8000;
+  }
+  .theme-menu.open {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+    pointer-events: auto;
+  }
+  .theme-opt {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: 7px;
+    border: none;
+    background: transparent;
+    color: var(--text);
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+    text-align: left;
+    transition: 0.15s;
+  }
+  .theme-opt:hover { background: var(--btn-hover); }
+  .theme-opt.active { background: rgba(88, 101, 242, 0.16); color: var(--accent); font-weight: 600; }
+  .theme-swatch { width: 12px; height: 12px; border-radius: 50%; border: 1px solid rgba(128,128,128,0.4); flex-shrink: 0; }
+
 </style>
 </head>
 <body>
   <div class="titlebar">
-    <div class="titlebar-left pywebview-drag-region" ondblclick="pywebview.api.toggle_maximize()">
+        <div class="titlebar-left" onmousedown="startTitleDrag(event)" ondblclick="pywebview.api.toggle_maximize()">
       <span>Zapret Auto-Manager</span>
       <span id="statusBadge" class="badge">● Проверка...</span>
     </div>
@@ -116,8 +219,6 @@
       <button class="win-btn" onclick="pywebview.api.toggle_maximize()" title="Развернуть">□</button>
       <button class="win-btn close" onclick="pywebview.api.hide_to_tray()" title="В трей">✕</button>
     </div>
-
-    </div>
   </div>
 
   <div class="layout">
@@ -125,61 +226,84 @@
       <button class="nav-btn active" onclick="switchTab('home', this)" title="Главная и стратегии">
         <svg viewBox="0 0 24 24"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
       </button>
-      <button class="nav-btn" onclick="switchTab('lists', this)" title="Списки обхода">
+      <button class="nav-btn" onclick="switchTab('lists', this)" title="Списки обхода (домены)">
         <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+      </button>
+      <button class="nav-btn" onclick="switchTab('targets', this)" title="Цели проверки (targets.txt)">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>
       </button>
       <button class="nav-btn" onclick="switchTab('logs', this)" title="Журнал диагностики">
         <svg viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+      <button id="themeBtn" class="nav-btn" style="margin-top:auto;" onclick="toggleThemeMenu(event)" title="Выбрать тему оформления">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+      </button>
+
       </button>
     </div>
 
     <div class="content">
-      <!-- Вкладка 1: Главная -->
       <div id="tab-home" class="tab active">
-        <div class="card">
-          <div class="row-between">
-            <div>
-              <div class="card-title">Обход DPI (Zapret)</div>
-              <div id="activeStratText" class="card-sub">Не выбрана</div>
-            </div>
-            <div style="display:flex; gap:8px;">
-              <button class="btn" onclick="pywebview.api.install_service()">В службу Windows</button>
-              <button id="autostartBtn" class="btn" onclick="toggleAutostart()">Автозапуск: ВЫКЛ</button>
-            </div>
-          </div>
-        </div>
-
         <div class="card row-between">
           <div>
-            <div class="card-title">Папка сборки Flowseal</div>
-            <div id="dirText" class="card-sub">Не выбрана</div>
+            <div class="card-title">Обход DPI (Zapret)</div>
+            <div id="activeStratText" class="card-sub">Не выбрана</div>
           </div>
-          <div style="display:flex; align-items:center; gap:12px;">
-            <label style="font-size:12px; color:var(--muted); display:flex; align-items:center; gap:6px; cursor:pointer;">
-              <input type="checkbox" id="autoApplyChk" onchange="pywebview.api.set_auto_apply(this.checked)"> Автоподбор при сбое
-            </label>
-            <button class="btn" onclick="chooseFolder()">Изменить</button>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end;">
+            <button class="btn btn-danger" onclick="pywebview.api.stop_bypass()">Остановить</button>
+            <button class="btn" onclick="pywebview.api.install_service()">В службу</button>
+            <button id="autostartBtn" class="btn" onclick="toggleAutostart()">Автозапуск: ВЫКЛ</button>
           </div>
         </div>
 
-        <div class="card" style="flex:1; display:flex; flex-direction:column; overflow:hidden;">
-          <div class="row-between" style="margin-bottom:10px;">
+        <div class="card" style="display:flex; flex-direction:column; gap:10px;">
+          <div class="row-between">
+            <div>
+              <div class="card-title">Папка сборки Flowseal</div>
+              <div id="dirText" class="card-sub">Не выбрана</div>
+            </div>
+            <div style="display:flex; align-items:center; gap:8px;">
+              <button class="btn" onclick="pywebview.api.check_updates()">Обновления</button>
+              <button class="btn" onclick="chooseFolder()">Изменить</button>
+            </div>
+          </div>
+
+          <div style="height:1px; background:var(--border);"></div>
+
+          <div class="row-between">
+            <div style="display:flex; align-items:center; gap:14px;">
+              <span style="font-size:12px; color:var(--muted);">Game Filter (UDP/TCP):</span>
+              <button id="gfBtn" class="btn" style="padding:4px 10px;" onclick="toggleGameFilter()">ВЫКЛ</button>
+            </div>
+            <div style="display:flex; align-items:center; gap:10px;">
+              <span style="font-size:12px; color:var(--muted);">IPSet:</span>
+              <div class="seg-group">
+                <button id="ipset-loaded" class="seg-btn" onclick="changeIpset('loaded')">Полный (Loaded)</button>
+                <button id="ipset-none" class="seg-btn" onclick="changeIpset('none')">Отключен (None)</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+                <div class="card" style="flex:1; display:flex; flex-direction:column; overflow:hidden;">
+          <div class="row-between" style="margin-bottom:8px;">
             <div>
               <div class="card-title">Стратегии обхода</div>
               <div id="testStatusText" class="card-sub">Кликните по стратегии для запуска</div>
             </div>
-            <div style="display:flex; gap:8px;">
+            <div style="display:flex; align-items:center; gap:8px;">
+              <label style="font-size:12px; color:var(--muted); display:flex; align-items:center; gap:6px; cursor:pointer; margin-right:6px;" title="Автоматически включать лучшую стратегию после теста">
+                <input type="checkbox" id="autoApplyChk" onchange="pywebview.api.set_auto_apply(this.checked)"> Автоприменение
+              </label>
               <button id="checkBtn" class="btn" onclick="pywebview.api.run_single_check()">Проверить текущую</button>
               <button id="fullBtn" class="btn btn-primary" onclick="pywebview.api.run_full_check()">Подобрать лучшую</button>
               <button id="stopBtn" class="btn btn-danger" disabled onclick="pywebview.api.stop_check()">Стоп</button>
             </div>
           </div>
-          <div class="progress-wrap" style="margin-bottom:12px; margin-top:0;"><div id="progressBar" class="progress-fill"></div></div>
+          <div class="progress-wrap"><div id="progressBar" class="progress-fill"></div></div>
           <div id="stratList" class="strat-list"></div>
         </div>
-      </div>
 
-      <!-- Вкладка 2: Списки обхода -->
+
       <div id="tab-lists" class="tab">
         <div class="card row-between">
           <input id="quickDomainInput" type="text" placeholder="Быстро добавить домен (например: rutracker.org)" style="flex:1; padding:8px 12px; border-radius:8px; border:1px solid var(--border); background:rgba(0,0,0,0.3); color:var(--text); outline:none; font-size:13px;">
@@ -197,7 +321,19 @@
         </div>
       </div>
 
-      <!-- Вкладка 3: Журнал -->
+      <div id="tab-targets" class="tab">
+        <div class="card" style="flex:1; display:flex; flex-direction:column;">
+          <div class="row-between" style="margin-bottom:10px;">
+            <div>
+              <div class="card-title">Цели диагностики (utils/targets.txt)</div>
+              <div class="card-sub">Формат строки: Название = "https://адрес"</div>
+            </div>
+            <button class="btn btn-ok" onclick="saveTargetsFile()">Сохранить цели</button>
+          </div>
+          <textarea id="targetsEditor" spellcheck="false" style="flex:1; width:100%; border-radius:8px; border:1px solid var(--border); background:rgba(0,0,0,0.35); color:var(--text); padding:12px; font-family:Consolas, monospace; font-size:13px; resize:none; outline:none; user-select:text;"></textarea>
+        </div>
+      </div>
+
       <div id="tab-logs" class="tab">
         <div class="card" style="flex:1; display:flex; flex-direction:column; overflow:hidden;">
           <div class="row-between" style="margin-bottom:10px;">
@@ -210,7 +346,6 @@
     </div>
   </div>
 
-  <!-- Модальное окно отчёта -->
   <div id="reportModal" class="modal-backdrop" style="z-index:50;">
     <div class="card modal-card" style="width:540px; max-height:80vh; display:flex; flex-direction:column; background:#141419;">
       <div class="row-between" style="margin-bottom:12px;">
@@ -224,7 +359,6 @@
     </div>
   </div>
 
-  <!-- Модальное окно «Подробнее» -->
   <div id="detailModal" class="modal-backdrop" style="z-index:100; background:rgba(0,0,0,0.78);">
     <div class="card modal-card" style="width:420px; max-height:75vh; display:flex; flex-direction:column; background:#18181f;">
       <div class="row-between" style="margin-bottom:10px;">
@@ -238,11 +372,344 @@
     </div>
   </div>
 
-  <!-- Невидимые ручки для растягивания окна мышкой -->
+  <div id="toastContainer" class="toast-container"></div>
   <div class="resize-edge resize-r" onmousedown="startResize(event, 'r')"></div>
   <div class="resize-edge resize-b" onmousedown="startResize(event, 'b')"></div>
   <div class="resize-edge resize-br" onmousedown="startResize(event, 'br')"></div>
 
-  <script src="app.js"></script>
+  <div id="themeMenu" class="theme-menu">
+    <button class="theme-opt" data-t="amoled" onclick="selectTheme('amoled')"><span class="theme-swatch" style="background:#0c0c0e;"></span>Onyx (AMOLED)</button>
+    <button class="theme-opt" data-t="dark" onclick="selectTheme('dark')"><span class="theme-swatch" style="background:#1e1f22;"></span>Тёмная (Discord)</button>
+    <button class="theme-opt" data-t="light" onclick="selectTheme('light')"><span class="theme-swatch" style="background:#f3f4f6;"></span>Светлая (Windows)</button>
+    <button class="theme-opt" data-t="system" onclick="selectTheme('system')"><span class="theme-swatch" style="background:linear-gradient(135deg,#1e1f22 50%,#f3f4f6 50%);"></span>Как в системе</button>
+  </div>
+
+<script>
+let currentState = {};
+let lastReportTable = new Array();
+let statsCache = {};
+
+window.addEventListener('pywebviewready', async () => {
+  const state = await pywebview.api.get_init_state();
+  applyState(state);
+});
+
+function applyState(state) {
+  currentState = state;
+  statsCache = state.stats || {};
+  document.getElementById('dirText').textContent = state.zapret_dir || 'Папка не выбрана';
+  document.getElementById('activeStratText').textContent = state.current_strategy || 'Не выбрана';
+  document.getElementById('autoApplyChk').checked = state.auto_apply;
+  updateAutostartBtn(state.autostart);
+  updateGameFilterBtn(state.game_filter);
+  updateIpsetSeg(state.ipset_mode);
+  window.onStatusUpdate(state.running);
+  renderStrategies(state.strategies, state.current_strategy);
+
+  const logBox = document.getElementById('logBox');
+  logBox.innerHTML = '';
+  const logs = state.logs || new Array();
+  logs.forEach(e => window.onNewLog({ ...e, toast: false }));
+}
+
+function renderStrategies(list, active) {
+  const box = document.getElementById('stratList');
+  box.innerHTML = '';
+  if (!list || !list.length) {
+    box.innerHTML = '<div style="color:var(--muted); font-size:13px; padding:10px;">Стратегии не найдены. Выберите папку Zapret.</div>';
+    return;
+  }
+  list.forEach(s => {
+    const st = statsCache[s];
+    let rightHtml = '<span style="font-size:11px; color:var(--muted);">' + (s === active ? 'Активна' : 'Запустить') + '</span>';
+    if (st && st.total > 0) {
+      const cls = st.passed === st.total ? 'ok' : (st.passed > 0 ? 'warn' : 'err');
+      const detBtn = (st.results && st.results.length)
+        ? '<button class="btn" style="padding:2px 8px; font-size:11px;" onclick="openStrategyDetail(\'' + s + '\', event)">Подробнее</button>'
+        : '';
+      rightHtml = '<div style="display:flex; align-items:center; gap:8px;">' + detBtn + '<span class="stat-pill ' + cls + '">' + st.passed + '/' + st.total + ' • ' + st.ping + ' мс</span></div>';
+    }
+
+    const el = document.createElement('div');
+    el.className = 'strat-item' + (s === active ? ' selected' : '');
+    el.innerHTML = '<div style="display:flex; align-items:center; gap:10px;"><span class="strat-dot"></span><span>' + s + '</span></div>' + rightHtml;
+    el.onclick = () => {
+      currentState.current_strategy = s;
+      document.getElementById('activeStratText').textContent = s;
+      renderStrategies(list, s);
+      pywebview.api.select_strategy(s);
+    };
+    box.appendChild(el);
+  });
+}
+
+function openStrategyDetail(stratName, e) {
+  if (e) e.stopPropagation();
+  const st = statsCache[stratName];
+  if (!st) return;
+  document.getElementById('detTitle').textContent = stratName;
+  document.getElementById('detSub').textContent = 'Итог: ' + st.passed + '/' + st.total + ' • Пинг: ' + st.ping + ' мс';
+
+  const box = document.getElementById('detList');
+  box.innerHTML = '';
+  if (!st.results || !st.results.length) {
+    box.innerHTML = '<div style="color:var(--err); padding:8px;">Нет детальных данных по этой стратегии.</div>';
+  } else {
+    const sorted = st.results.slice().sort((a, b) => Number(a.ok) - Number(b.ok));
+    sorted.forEach(r => {
+      const div = document.createElement('div');
+      div.style.padding = '5px 8px';
+      div.style.color = r.ok ? 'var(--ok)' : 'var(--err)';
+      div.textContent = r.ok ? '[ OK ]  ' + r.name + ' — ' + r.ping + ' мс' : '[FAIL]  ' + r.name + ' — не отвечает';
+      box.appendChild(div);
+    });
+  }
+  openModal('detailModal');
+}
+
+window.onStatsUpdated = function(newStats) {
+  statsCache = newStats || {};
+  renderStrategies(currentState.strategies, currentState.current_strategy);
+};
+
+async function switchTab(name, btn) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+  
+  const targetTab = document.getElementById('tab-' + name);
+  if (targetTab) {
+    document.querySelector('.content').appendChild(targetTab);
+    targetTab.classList.add('active');
+  }
+  btn.classList.add('active');
+
+  if (name === 'lists') {
+    document.getElementById('domainsEditor').value = await pywebview.api.get_user_domains();
+  } else if (name === 'targets') {
+    document.getElementById('targetsEditor').value = await pywebview.api.get_targets_text();
+  }
+}
+
+function openModal(id) { document.getElementById(id).classList.add('open'); }
+function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+
+function showToast(text, tag = 'info') {
+  const container = document.getElementById('toastContainer');
+  const el = document.createElement('div');
+  el.className = 'toast ' + (tag === 'ok' ? 'ok' : (tag === 'err' ? 'err' : ''));
+  el.textContent = text;
+  container.appendChild(el);
+  setTimeout(() => {
+    el.style.opacity = '0';
+    el.style.transform = 'translateY(8px)';
+    el.style.transition = '0.25s';
+    setTimeout(() => el.remove(), 260);
+  }, 3200);
+}
+
+function startResize(e, dir) {
+  e.preventDefault();
+  const startX = e.screenX, startY = e.screenY;
+  const startW = window.outerWidth, startH = window.outerHeight;
+  function onMove(ev) {
+    const newW = dir.includes('r') ? Math.max(840, startW + (ev.screenX - startX)) : startW;
+    const newH = dir.includes('b') ? Math.max(600, startH + (ev.screenY - startY)) : startH;
+    pywebview.api.resize_win(newW, newH);
+  }
+  function onUp() {
+    window.removeEventListener('mousemove', onMove);
+    window.removeEventListener('mouseup', onUp);
+  }
+  window.addEventListener('mousemove', onMove);
+  window.addEventListener('mouseup', onUp);
+}
+
+async function chooseFolder() { applyState(await pywebview.api.select_folder()); }
+async function toggleAutostart() { updateAutostartBtn(await pywebview.api.toggle_autostart()); }
+
+function updateAutostartBtn(enabled) {
+  const btn = document.getElementById('autostartBtn');
+  btn.textContent = enabled ? 'Автозапуск: ВКЛ' : 'Автозапуск: ВЫКЛ';
+  btn.className = enabled ? 'btn btn-ok' : 'btn';
+}
+
+async function toggleGameFilter() {
+  const res = await pywebview.api.toggle_game_filter(!currentState.game_filter);
+  currentState.game_filter = res;
+  updateGameFilterBtn(res);
+}
+
+function updateGameFilterBtn(enabled) {
+  const btn = document.getElementById('gfBtn');
+  btn.textContent = enabled ? 'ВКЛ (1024-65535)' : 'ВЫКЛ';
+  btn.className = enabled ? 'btn btn-ok' : 'btn';
+}
+
+async function changeIpset(mode) { updateIpsetSeg(await pywebview.api.set_ipset(mode)); }
+function updateIpsetSeg(mode) {
+  document.getElementById('ipset-loaded').classList.toggle('active', mode !== 'none');
+  document.getElementById('ipset-none').classList.toggle('active', mode === 'none');
+}
+
+async function quickAddDomain() {
+  const inp = document.getElementById('quickDomainInput');
+  const val = inp.value.trim();
+  if (!val) return;
+  if (await pywebview.api.add_domain(val)) inp.value = '';
+}
+
+async function saveDomainsFile() { await pywebview.api.save_user_domains(document.getElementById('domainsEditor').value); }
+async function saveTargetsFile() { await pywebview.api.save_targets_text(document.getElementById('targetsEditor').value); }
+
+function clearLogsUI() {
+  document.getElementById('logBox').innerHTML = '';
+  pywebview.api.clear_logs();
+}
+
+window.onStatusUpdate = function(running) {
+  const b = document.getElementById('statusBadge');
+  b.textContent = running ? '● winws.exe активен' : '● winws.exe остановлен';
+  b.className = 'badge ' + (running ? 'active' : 'stopped');
+};
+
+window.onTestState = function(testing, pct, label) {
+  document.getElementById('checkBtn').disabled = testing;
+  document.getElementById('fullBtn').disabled = testing;
+  document.getElementById('stopBtn').disabled = !testing;
+  document.getElementById('progressBar').style.width = pct + '%';
+  document.getElementById('testStatusText').textContent = testing ? (label || 'Выполняется проверка...') : 'Кликните по стратегии для запуска';
+};
+
+window.onNewLog = function(entry) {
+  const box = document.getElementById('logBox');
+  const color = entry.tag === 'ok' ? 'var(--ok)' : (entry.tag === 'err' ? 'var(--err)' : 'var(--accent)');
+  const line = document.createElement('div');
+  line.innerHTML = '<span style="color:var(--muted)">[' + entry.time + ']</span> <span style="color:' + color + '">' + entry.text + '</span>';
+  box.appendChild(line);
+  box.scrollTop = box.scrollHeight;
+  if (entry.toast) showToast(entry.text, entry.tag);
+};
+
+window.onReportReady = function(data) {
+  lastReportTable = data.table;
+  currentState.current_strategy = data.current;
+  document.getElementById('activeStratText').textContent = data.current;
+  renderStrategies(currentState.strategies, data.current);
+
+  document.getElementById('repTitle').textContent = 'Лучшая: ' + data.best.strategy;
+  document.getElementById('repSub').textContent = 'Работоспособность: ' + data.best.passed + '/' + data.best.total + ' • Средний пинг: ' + data.best.avg_ping + ' мс';
+
+  const list = document.getElementById('repList');
+  list.innerHTML = '';
+  data.table.forEach((item, idx) => {
+    const color = item.passed === item.total ? 'var(--ok)' : (item.passed > 0 ? 'var(--warn)' : 'var(--err)');
+    const row = document.createElement('div');
+    row.className = 'strat-item';
+    row.style.cursor = 'default';
+    row.innerHTML = '<span>' + item.strategy + '</span><div style="display:flex; align-items:center; gap:10px;"><span style="color:' + color + '; font-family:Consolas, monospace; font-weight:bold;">[' + item.passed + '/' + item.total + '] ' + item.avg_ping + ' мс</span><button class="btn" style="padding:4px 10px;" onclick="openDetail(' + idx + ')">Подробнее</button></div>';
+    list.appendChild(row);
+  });
+
+  openModal('reportModal');
+};
+
+function openDetail(idx) {
+  const item = lastReportTable[idx];
+  document.getElementById('detTitle').textContent = item.strategy;
+  document.getElementById('detSub').textContent = 'Итог: ' + item.passed + '/' + item.total + ' • Пинг: ' + item.avg_ping + ' мс';
+
+  const box = document.getElementById('detList');
+  box.innerHTML = '';
+  if (!item.results || !item.results.length) {
+    box.innerHTML = '<div style="color:var(--err); padding:8px;">Движок winws.exe не запустился для этой стратегии.</div>';
+  } else {
+    const sorted = item.results.slice().sort((a, b) => Number(a.ok) - Number(b.ok));
+    sorted.forEach(r => {
+      const div = document.createElement('div');
+      div.style.padding = '5px 8px';
+      div.style.color = r.ok ? 'var(--ok)' : 'var(--err)';
+      div.textContent = r.ok ? '[ OK ]  ' + r.name + ' — ' + r.ping + ' мс' : '[FAIL]  ' + r.name + ' — не отвечает';
+      box.appendChild(div);
+    });
+  }
+  openModal('detailModal');
+}
+
+function startTitleDrag(e) {
+  if (e.button !== 0 || e.detail !== 1) return;
+  let startMouseX = e.screenX;
+  let startMouseY = e.screenY;
+  let winX = window.screenX;
+  let winY = window.screenY;
+  let isMax = (window.outerWidth >= screen.availWidth - 16 && window.outerHeight >= screen.availHeight - 16);
+  let restored = false;
+
+  async function onMove(ev) {
+    const dx = ev.screenX - startMouseX;
+    const dy = ev.screenY - startMouseY;
+    if (!restored && isMax && (Math.abs(dx) > 5 || Math.abs(dy) > 5)) {
+      restored = true;
+      const pos = await pywebview.api.restore_at_cursor(ev.screenX, ev.screenY);
+      if (pos) {
+        winX = pos.x;
+        winY = pos.y;
+        startMouseX = ev.screenX;
+        startMouseY = ev.screenY;
+      }
+      return;
+    }
+    if (!isMax || restored) {
+      pywebview.api.move_win(winX + (ev.screenX - startMouseX), winY + (ev.screenY - startMouseY));
+    }
+  }
+
+  function onUp() {
+    window.removeEventListener('mousemove', onMove);
+    window.removeEventListener('mouseup', onUp);
+  }
+  window.addEventListener('mousemove', onMove);
+  window.addEventListener('mouseup', onUp);
+}
+const THEMES = ['amoled', 'dark', 'light', 'system'];
+const THEME_NAMES = {
+  amoled: 'AMOLED (Чёрная)',
+  dark: 'Тёмная (Discord)',
+  light: 'Светлая (Windows)',
+  system: 'Как в системе'
+};
+
+function toggleThemeMenu(e) {
+  e.stopPropagation();
+  document.getElementById('themeMenu').classList.toggle('open');
+}
+
+document.addEventListener('click', (e) => {
+  const menu = document.getElementById('themeMenu');
+  if (menu && !menu.contains(e.target) && e.target.id !== 'themeBtn') {
+    menu.classList.remove('open');
+  }
+});
+
+function applyTheme(mode) {
+  currentState.theme = mode || 'amoled';
+  let resolved = currentState.theme;
+  if (resolved === 'system') {
+    resolved = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+  }
+  document.documentElement.setAttribute('data-theme', resolved);
+  document.querySelectorAll('.theme-opt').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.t === currentState.theme);
+  });
+}
+
+async function selectTheme(mode) {
+  document.getElementById('themeMenu').classList.remove('open');
+  applyTheme(mode);
+  await pywebview.api.set_theme(mode);
+}
+
+
+
+</script>
 </body>
 </html>
