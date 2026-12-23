@@ -22,6 +22,7 @@ else:
     RESOURCE_DIR = BASE_DIR
 
 CONFIG_FILE = os.path.join(BASE_DIR, "zapret_manager_config.json")
+APP_VERSION = "0.5.0"
 PORT_FILE = os.path.join(BASE_DIR, ".instance_port")
 MUTEX_NAME = "Global\\ZapretAutoManager_SingleInstance_Mutex"
 TASK_NAME = "ZapretAutoManagerStartup"
@@ -31,6 +32,8 @@ DEFAULT_CONFIG = {
     "zapret_dir": "",
     "current_strategy": "",
     "last_full_check": "",
+    "check_updates": True,
+    "ping_ttl_minutes": 30,
     "auto_apply": True,
     "strategy_stats": {},
     "test_urls": [
@@ -73,11 +76,20 @@ class WebApi:
         self._app = app
 
     def get_init_state(self):
+        try:
+            username = os.getlogin()
+        except Exception:
+            username = os.environ.get("USERNAME", "Пользователь")
         return {
+            "username": username,
+            "app_version": APP_VERSION,
+            "theme": self._app.config.get("theme", "amoled"),
             "zapret_dir": self._app.config.get("zapret_dir", ""),
             "current_strategy": self._app.config.get("current_strategy", ""),
             "auto_apply": self._app.config.get("auto_apply", True),
             "autostart": self._app.is_autostart_enabled(),
+            "check_updates": self._app.config.get("check_updates", True),
+            "ping_ttl_minutes": self._app.config.get("ping_ttl_minutes", 30),
             "game_filter": self._app.controller.get_game_filter_status(),
             "ipset_mode": self._app.controller.get_ipset_status(),
             "strategies": self._app.controller.get_strategies(),
@@ -85,6 +97,18 @@ class WebApi:
             "running": self._app.controller.is_winws_running(),
             "logs": self._app.logs[-100:]
         }
+
+
+    def set_check_updates(self, val):
+        self._app.config["check_updates"] = bool(val)
+        self._app.save_config()
+        return True
+
+    def set_ping_ttl(self, minutes):
+        self._app.config["ping_ttl_minutes"] = int(minutes)
+        self._app.save_config()
+        return True
+
 
     def select_folder(self):
         if not self._app.window:
@@ -106,6 +130,19 @@ class WebApi:
         self._app.log(f"Выбрана стратегия: {bat_name}", "info")
         self._app.start_check(force_full=False)
         return True
+    
+    def install_flowseal_update(self, zip_url):
+        self._app.log("Скачивание и установка обновления Flowseal...", "info", toast=True)
+        def _w():
+            ok, msg = self._app.controller.update_flowseal_build(zip_url)
+            self._app.log(msg, "ok" if ok else "err", toast=True)
+            if ok:
+                curr = self._app.config.get("current_strategy")
+                if curr:
+                    self._app.controller.start_strategy(curr, sync_service=True)
+                self._app._js("window.onFlowsealUpdated && window.onFlowsealUpdated()")
+        threading.Thread(target=_w, daemon=True).start()
+
 
     def stop_bypass(self):
         def _w():
@@ -333,6 +370,53 @@ class WebApi:
             user32.SetWindowPos(hwnd, 0, 0, 0, 0, 0, SWP_FLAGS)
         except Exception:
             pass
+        
+        
+    def native_drag(self):
+        if not self._app.window:
+            return
+        try:
+            user32 = ctypes.windll.user32
+            hwnd = user32.FindWindowW(None, "Zapret Auto-Manager")
+            if not hwnd:
+                return
+
+            GWL_STYLE = -16
+            WS_CAPTION = 0x00C00000
+            WS_THICKFRAME = 0x00040000
+            WS_MAXIMIZEBOX = 0x00010000
+            WS_MAXIMIZE = 0x01000000
+            WM_NCLBUTTONDOWN = 0x00A1
+            HTCAPTION = 2
+            SWP_FLAGS = 0x0002 | 0x0001 | 0x0004 | 0x0020
+
+            is_zoomed = bool(user32.IsZoomed(hwnd))
+            base_style = user32.GetWindowLongW(hwnd, GWL_STYLE) & ~WS_MAXIMIZE
+
+            # Даём окну системные стили на время перетаскивания, чтобы Windows включила Aero Snap
+            temp_style = base_style | WS_CAPTION | WS_THICKFRAME | WS_MAXIMIZEBOX
+            if is_zoomed:
+                temp_style |= WS_MAXIMIZE
+            user32.SetWindowLongW(hwnd, GWL_STYLE, temp_style)
+
+            # Отпускаем захват мыши у WebView2 и передаём управление Windows
+            cur_tid = ctypes.windll.kernel32.GetCurrentThreadId()
+            win_tid = user32.GetWindowThreadProcessId(hwnd, None)
+            if cur_tid != win_tid:
+                user32.AttachThreadInput(cur_tid, win_tid, True)
+            user32.ReleaseCapture()
+            if cur_tid != win_tid:
+                user32.AttachThreadInput(cur_tid, win_tid, False)
+
+            user32.SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0)
+
+            # Возвращаем frameless-вид после завершения движения
+            now_zoomed = bool(user32.IsZoomed(hwnd))
+            user32.SetWindowLongW(hwnd, GWL_STYLE, base_style | (WS_MAXIMIZE if now_zoomed else 0))
+            user32.SetWindowPos(hwnd, 0, 0, 0, 0, 0, SWP_FLAGS)
+        except Exception:
+            pass
+
 
     def set_theme(self, theme_name):
         self._app.config["theme"] = theme_name
@@ -375,11 +459,12 @@ class BackendApp:
         if not self.window:
             return
         hidden_at = getattr(self, "_hidden_at", None)
-        # Если программа была скрыта в трее больше 30 минут (1800 сек) — сбрасываем старый пинг
-        if hidden_at and (time.time() - hidden_at > 1800):
+        ttl_min = int(self.config.get("ping_ttl_minutes", 30))
+        if hidden_at and ttl_min >= 0 and (time.time() - hidden_at > ttl_min * 60):
             self.config["strategy_stats"] = {}
             self.save_config()
             self._js("window.onStatsUpdated && window.onStatsUpdated({})")
+
         self._hidden_at = None
         self.window.show()
         self.window.restore()
@@ -574,8 +659,58 @@ class BackendApp:
                 pass
         threading.Thread(target=_listen, daemon=True).start()
 
+    def check_all_updates_silent(self):
+        
+        if not self.config.get("check_updates", True):
+            return
+
+        def _worker():
+            import urllib.request
+            updates = []
+            # 1. Проверяем обновления самой утилиты (Reduality23/zapret-tool)
+            try:
+                req = urllib.request.Request(
+                    "https://api.github.com/repos/Reduality23/zapret-tool/releases/latest",
+                    headers={"User-Agent": "ZapretAutoManager"}
+                )
+                with urllib.request.urlopen(req, timeout=4) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                    latest_app = data.get("tag_name", "").lstrip("v")
+                    if latest_app and latest_app != APP_VERSION and latest_app not in ("release", "newrelease", "UI-update"):
+                        updates.append({
+                            "title": f"Доступно обновление Zapret Auto-Manager (v{latest_app})",
+                            "url": data.get("html_url", "https://github.com/Reduality23/zapret-tool/releases")
+                        })
+            except Exception:
+                pass
+
+            # 2. Проверяем обновления сборки Flowseal
+            if self.config.get("zapret_dir"):
+                res = self.controller.check_flowseal_updates()
+                if res.get("ok") and res.get("latest") and res.get("local") != "неизвестна" and res["latest"] != res["local"]:
+                    updates.append({
+                        "title": f"Вышла новая сборка Zapret от Flowseal: v{res['latest']} (у вас v{res['local']})",
+                        "url": res["url"],
+                        "zip_url": res.get("zip_url", "")
+                    })
+
+
+            if updates:
+                payload = json.dumps(updates[0], ensure_ascii=False)
+                self._js(f"window.onUpdateAvailable && window.onUpdateAvailable({payload})")
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+
     def setup_tray(self):
+        try:
+            uxtheme = ctypes.WinDLL("uxtheme.dll")
+            uxtheme[135](2)  # SetPreferredAppMode(ForceDark) — включает тёмное контекстное меню Windows 10/11
+            uxtheme[136]()   # FlushMenuThemes — применяет тёмную тему к меню трея
+        except Exception:
+            pass
         menu = pystray.Menu(
+
             pystray.MenuItem("Открыть окно", lambda: self.window and (self.window.show(), self.window.restore()), default=True),
             pystray.MenuItem("Проверить сейчас", lambda: self.start_check(force_full=False)),
             pystray.MenuItem("Полный подбор стратегий", lambda: self.start_check(force_full=True)),

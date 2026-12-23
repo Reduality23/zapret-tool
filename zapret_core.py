@@ -4,6 +4,8 @@ import time
 import glob
 import json
 import shlex
+import shutil
+import zipfile
 import urllib.request
 import threading
 import subprocess
@@ -282,13 +284,65 @@ class ZapretController:
                 "https://github.com",
                 headers={"User-Agent": "ZapretAutoManager"}
             )
-            with urllib.request.urlopen(req, timeout=4) as resp:
+            with urllib.request.urlopen(req, timeout=5) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
                 latest_tag = data.get("tag_name", "").lstrip("v")
                 url = data.get("html_url", "https://github.com")
-                return {"ok": True, "local": local_ver, "latest": latest_tag, "url": url}
+                zip_url = ""
+                for asset in data.get("assets", []):
+                    if asset.get("name", "").lower().endswith(".zip"):
+                        zip_url = asset.get("browser_download_url", "")
+                        break
+                return {"ok": True, "local": local_ver, "latest": latest_tag, "url": url, "zip_url": zip_url}
         except Exception as e:
             return {"ok": False, "error": str(e)}
+
+    def update_flowseal_build(self, zip_url):
+        z_dir = self.config.get("zapret_dir", "")
+        if not z_dir or not os.path.exists(z_dir) or not zip_url:
+            return False, "Не найдена папка Zapret или ссылка на архив"
+
+        tmp_zip = os.path.join(z_dir, "_update_tmp.zip")
+        tmp_extract = os.path.join(z_dir, "_update_tmp_dir")
+        try:
+            self.stop_zapret()
+            req = urllib.request.Request(zip_url, headers={"User-Agent": "ZapretAutoManager"})
+            with urllib.request.urlopen(req, timeout=25) as resp, open(tmp_zip, "wb") as out:
+                shutil.copyfileobj(resp, out)
+
+            if os.path.exists(tmp_extract):
+                shutil.rmtree(tmp_extract, ignore_errors=True)
+            with zipfile.ZipFile(tmp_zip, "r") as zf:
+                zf.extractall(tmp_extract)
+
+            # Находим корневую папку внутри распакованного архива
+            entries = os.listdir(tmp_extract)
+            src_root = os.path.join(tmp_extract, entries[0]) if len(entries) == 1 and os.path.isdir(os.path.join(tmp_extract, entries[0])) else tmp_extract
+
+            # Копируем новые файлы поверх старых, но НЕ трогаем пользовательские списки *-user.txt и targets.txt
+            skip_names = {"list-general-user.txt", "list-exclude-user.txt", "ipset-exclude-user.txt", "targets.txt"}
+            for root, dirs, files in os.walk(src_root):
+                rel = os.path.relpath(root, src_root)
+                dst_dir = z_dir if rel == "." else os.path.join(z_dir, rel)
+                os.makedirs(dst_dir, exist_ok=True)
+                for fname in files:
+                    if fname.lower() in skip_names and os.path.exists(os.path.join(dst_dir, fname)):
+                        continue
+                    shutil.copy2(os.path.join(root, fname), os.path.join(dst_dir, fname))
+
+            return True, "Сборка Flowseal успешно обновлена (пользовательские списки сохранены)!"
+        except Exception as e:
+            return False, f"Ошибка обновления: {e}"
+        finally:
+            for p in (tmp_zip, tmp_extract):
+                try:
+                    if os.path.isfile(p):
+                        os.remove(p)
+                    elif os.path.isdir(p):
+                        shutil.rmtree(p, ignore_errors=True)
+                except Exception:
+                    pass
+
 
 class NetworkTester:
     @staticmethod
