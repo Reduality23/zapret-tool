@@ -11,6 +11,7 @@ from version import APP_VERSION
 import webview
 from PIL import Image, ImageDraw
 import pystray
+import re
 
 from zapret_core import ZapretController, NetworkTester, TrafficSniffer
 
@@ -761,11 +762,18 @@ class BackendApp:
                 with urllib.request.urlopen(req, timeout=4) as resp:
                     data = json.loads(resp.read().decode("utf-8"))
                     latest_app = data.get("tag_name", "").lstrip("v")
-                    if latest_app and latest_app != APP_VERSION and latest_app not in ("release", "newrelease", "UI-update"):
+                    def _ver_tuple(v):
+                        nums = [int(x) for x in re.findall(r'\d+', str(v))]
+                        while len(nums) < 3:
+                            nums.append(0)
+                        return tuple(nums[:3])
+
+                    if latest_app and _ver_tuple(latest_app) > _ver_tuple(APP_VERSION):
                         updates.append({
                             "title": f"Доступно обновление Zapret Auto-Manager (v{latest_app})",
                             "url": data.get("html_url", "https://api.github.com/Reduality23/zapret-tool/releases")
                         })
+
             except Exception:
                 pass
 
