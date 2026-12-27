@@ -65,6 +65,69 @@
     border: 1px solid var(--border);
     position: relative;
     transition: background 0.25s var(--ease), color 0.25s var(--ease);
+
+
+  .fav-btn {
+    background: transparent !important;
+    border: none !important;
+    color: var(--muted);
+    cursor: pointer;
+    padding: 4px;
+    border-radius: 6px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.2s var(--ease);
+    flex-shrink: 0;
+  }
+  .fav-btn svg {
+    width: 15px;
+    height: 15px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.9;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    transition: all 0.2s var(--ease);
+  }
+  .fav-btn:hover {
+    background: rgba(250, 204, 21, 0.12) !important;
+    color: var(--warn);
+    transform: scale(1.1);
+  }
+  .fav-btn.active {
+    color: var(--warn);
+  }
+  .fav-btn.active svg {
+    fill: var(--warn);
+    filter: drop-shadow(0 0 6px rgba(250, 204, 21, 0.45));
+  }
+
+  .tech-tag {
+    font-family: Consolas, monospace;
+    font-size: 10px;
+    font-weight: 600;
+    padding: 2px 6px;
+    border-radius: 5px;
+    background: rgba(88, 101, 242, 0.14);
+    color: var(--accent);
+    border: 1px solid rgba(88, 101, 242, 0.28);
+  }
+
+
+
+  .switch[style*="34px"] .slider:before {
+    height: 12px;
+    width: 12px;
+    left: 2px;
+    top: 50%;
+    bottom: auto;
+    transform: translateY(-50%);
+  }
+  .switch[style*="34px"] input:checked + .slider:before {
+    transform: translate(16px, -50%);
+  }
+
   }
   [data-theme="amoled"] body, :root:not([data-theme]) body {
     background: radial-gradient(circle at 75% 20%, #171a26 0%, #0b0b0e 60%) !important;
@@ -174,9 +237,16 @@
   @keyframes toastIn { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
 
   .resize-edge { position: fixed; z-index: 9999; }
-  .resize-r { top: 40px; right: 0; width: 6px; bottom: 10px; cursor: ew-resize; }
-  .resize-b { left: 0; right: 10px; bottom: 0; height: 6px; cursor: ns-resize; }
-  .resize-br { right: 0; bottom: 0; width: 12px; height: 12px; cursor: nwse-resize; }
+  .resize-edge { position: fixed; z-index: 9999; }
+  .resize-l { top: 8px; left: 0; width: 5px; bottom: 8px; cursor: ew-resize; }
+  .resize-r { top: 40px; right: 0; width: 5px; bottom: 8px; cursor: ew-resize; }
+  .resize-t { top: 0; left: 8px; right: 8px; height: 3px; cursor: ns-resize; }
+  .resize-tr { top: 0; right: 0; width: 5px; height: 5px; cursor: nesw-resize; }
+  .resize-b { left: 8px; right: 8px; bottom: 0; height: 5px; cursor: ns-resize; }
+  .resize-tl { top: 0; left: 0; width: 8px; height: 8px; cursor: nwse-resize; }
+  .resize-bl { bottom: 0; left: 0; width: 8px; height: 8px; cursor: nesw-resize; }
+  .resize-br { bottom: 0; right: 0; width: 10px; height: 10px; cursor: nwse-resize; }
+
 
   /* Всплывающее меню выбора темы */
   .theme-menu {
@@ -377,9 +447,14 @@
               <div id="testStatusText" class="card-sub">Кликните по стратегии для запуска</div>
             </div>
             <div style="display:flex; align-items:center; gap:8px;">
-              <label style="font-size:12px; color:var(--muted); display:flex; align-items:center; gap:6px; cursor:pointer; margin-right:6px;" title="Автоматически включать лучшую стратегию после теста">
-                <input type="checkbox" id="autoApplyChk" onchange="pywebview.api.set_auto_apply(this.checked)"> Автоприменение
+                            <label style="font-size:12px; color:var(--muted); display:flex; align-items:center; gap:8px; cursor:pointer; margin-right:6px;" title="Автоматически включать лучшую стратегию после теста">
+                <span class="switch" style="width:34px; height:18px;">
+                  <input type="checkbox" id="autoApplyChk" onchange="syncAutoApply(this.checked)">
+                  <span class="slider"></span>
+                </span>
+                Автоприменение
               </label>
+
               <button id="checkBtn" class="btn" onclick="pywebview.api.run_single_check()">Проверить текущую</button>
               <button id="fullBtn" class="btn btn-primary" onclick="pywebview.api.run_full_check()">Подобрать лучшую</button>
               <button id="stopBtn" class="btn btn-danger" disabled onclick="pywebview.api.stop_check()">Стоп</button>
@@ -395,6 +470,18 @@
 
 
       <div id="tab-lists" class="tab">
+
+        <div class="card" style="display:flex; flex-direction:column; gap:8px;">
+          <div class="row-between">
+            <input id="diagDomainInput" type="text" placeholder="Проверить доступность сайта (например: youtube.com или x.com)" style="flex:1; padding:8px 12px; border-radius:8px; border:1px solid var(--border); font-size:13px; outline:none;">
+            <button id="diagDomainBtn" class="btn" onclick="runDomainDiagnosis()">Проверить сайт</button>
+          </div>
+          <div id="diagResultBox" style="display:none; padding:8px 12px; border-radius:8px; font-size:12px; border:1px solid var(--border); background:var(--input-bg);">
+            <div id="diagResultTitle" style="font-weight:600; margin-bottom:2px;"></div>
+            <div id="diagResultAdvice" style="color:var(--muted);"></div>
+          </div>
+        </div>
+
         <div class="card row-between">
           <input id="quickDomainInput" type="text" placeholder="Быстро добавить домен (например: rutracker.org)" style="flex:1; padding:8px 12px; border-radius:8px; border:1px solid var(--border); background:rgba(0,0,0,0.3); color:var(--text); outline:none; font-size:13px;">
           <button class="btn btn-primary" onclick="quickAddDomain()">Добавить + Рестарт</button>
@@ -437,7 +524,7 @@
             <div class="card-sub">Проверять новые релизы Zapret Auto-Manager и сборки Flowseal при запуске</div>
           </div>
           <span class="switch">
-            <input type="checkbox" id="checkUpdatesChk" onchange="pywebview.api.set_check_updates(this.checked)">
+            <input type="checkbox" id="detectConflictsChk" onchange="pywebview.api.set_detect_conflicts(this.checked)">
             <span class="slider"></span>
           </span>
         </label>
@@ -453,6 +540,28 @@
           </span>
         </label>
 
+        <label class="card row-between" style="cursor:pointer;" onmouseover="this.style.background='var(--card-hover)'" onmouseout="this.style.background='var(--card)'">
+          <div>
+            <div class="card-title">Детектор конфликтов</div>
+            <div class="card-sub">Предупреждать, если параллельно запущены VPN-клиенты, GoodbyeDPI или второй winws.exe</div>
+          </div>
+          <span class="switch">
+            <input type="checkbox" id="detectConflictsChk" onchange="pywebview.api.set_detect_conflicts(this.checked)">
+            <span class="slider"></span>
+          </span>
+        </label>
+
+
+        <label class="card row-between" style="cursor:pointer;" onmouseover="this.style.background='var(--card-hover)'" onmouseout="this.style.background='var(--card)'">
+          <div>
+            <div class="card-title">Тихий игровой режим</div>
+            <div class="card-sub">Откладывать фоновый автоперебор и перезапуск winws.exe во время игр или полноэкранных приложений</div>
+          </div>
+          <span class="switch">
+            <input type="checkbox" id="gameModePauseChk" onchange="pywebview.api.set_game_mode_pause(this.checked)">
+            <span class="slider"></span>
+          </span>
+        </label>
 
 
         <div class="card row-between">
@@ -525,9 +634,14 @@
   </div>
 
   <div id="toastContainer" class="toast-container"></div>
-  <div class="resize-edge resize-r" onmousedown="startResize(event, 'r')"></div>
-  <div class="resize-edge resize-b" onmousedown="startResize(event, 'b')"></div>
-  <div class="resize-edge resize-br" onmousedown="startResize(event, 'br')"></div>
+  <div class="resize-edge resize-l" onmousedown="if(event.button===0) pywebview.api.native_resize('left')"></div>
+  <div class="resize-edge resize-r" onmousedown="if(event.button===0) pywebview.api.native_resize('right')"></div>
+  <div class="resize-edge resize-t" onmousedown="if(event.button===0) pywebview.api.native_resize('top')"></div>
+  <div class="resize-edge resize-tr" onmousedown="if(event.button===0) pywebview.api.native_resize('top-right')"></div>
+  <div class="resize-edge resize-b" onmousedown="if(event.button===0) pywebview.api.native_resize('bottom')"></div>
+  <div class="resize-edge resize-tl" onmousedown="if(event.button===0) pywebview.api.native_resize('top-left')"></div>
+  <div class="resize-edge resize-bl" onmousedown="if(event.button===0) pywebview.api.native_resize('bottom-left')"></div>
+  <div class="resize-edge resize-br" onmousedown="if(event.button===0) pywebview.api.native_resize('bottom-right')"></div>
 
   <div id="themeMenu" class="theme-menu">
     <button class="theme-opt" data-t="amoled" onclick="selectTheme('amoled')"><span class="theme-swatch" style="background:#0c0c0e;"></span>Onyx (AMOLED)</button>
@@ -594,33 +708,54 @@ document.addEventListener('keydown', (e) => {
 
 
 function applyState(state) {
-  currentState = state;
+  currentState = state || {};
   statsCache = state.stats || {};
+  currentState.favorites = state.favorites || [];
+  currentState.strategy_tags = state.strategy_tags || {};
+
   applyTheme(state.theme);
   updateGreeting(state.username);
+
   const verEl = document.getElementById('appVerText');
-  if (verEl) verEl.textContent = 'v' + (state.app_version || '0.5.0');
+  if (verEl) verEl.textContent = state.app_version ? 'v' + state.app_version : '';
+
+  const dirEl = document.getElementById('dirText');
+  if (dirEl) dirEl.textContent = state.zapret_dir || 'Папка не выбрана';
+
+  const stratEl = document.getElementById('activeStratText');
+  if (stratEl) stratEl.textContent = state.current_strategy || 'Не выбрана';
+
+  const autoChk = document.getElementById('autoApplyChk');
+  if (autoChk) autoChk.checked = !!state.auto_apply;
+
+  const appSetChk = document.getElementById('autoApplySettingChk');
+  if (appSetChk) appSetChk.checked = !!state.auto_apply;
+
   const updChk = document.getElementById('checkUpdatesChk');
   if (updChk) updChk.checked = state.check_updates !== false;
-  const appSetChk = document.getElementById('autoApplySettingChk');
-  if (appSetChk) appSetChk.checked = state.auto_apply;
+
+  const confChk = document.getElementById('detectConflictsChk');
+  if (confChk) confChk.checked = state.detect_conflicts !== false;
+
+  const gmChk = document.getElementById('gameModePauseChk');
+  if (gmChk) gmChk.checked = state.game_mode_pause !== false;
+
   const ttlSel = document.getElementById('pingTtlSelect');
   if (ttlSel) ttlSel.value = String(state.ping_ttl_minutes ?? 30);
 
-
-  document.getElementById('dirText').textContent = state.zapret_dir || 'Папка не выбрана';
-  document.getElementById('activeStratText').textContent = state.current_strategy || 'Не выбрана';
-  document.getElementById('autoApplyChk').checked = state.auto_apply;
   updateAutostartBtn(state.autostart);
   updateGameFilterBtn(state.game_filter);
   updateIpsetSeg(state.ipset_mode);
   window.onStatusUpdate(state.running);
+  window.onConflictsUpdate(state.conflicts || []);
   renderStrategies(state.strategies, state.current_strategy);
 
   const logBox = document.getElementById('logBox');
-  logBox.innerHTML = '';
-  const logs = state.logs || new Array();
-  logs.forEach(e => window.onNewLog({ ...e, toast: false }));
+  if (logBox) {
+    logBox.innerHTML = '';
+    const logs = state.logs || [];
+    logs.forEach(e => window.onNewLog({ ...e, toast: false }));
+  }
 }
 
 
@@ -688,8 +823,22 @@ function renderStrategies(list, active) {
     box.innerHTML = '<div style="color:var(--muted); font-size:13px; padding:10px;">Стратегии не найдены. Выберите папку Zapret.</div>';
     return;
   }
-  list.forEach(s => {
+
+  const favs = currentState.favorites || new Array();
+  const tagsMap = currentState.strategy_tags || {};
+
+  const sortedList = list.slice().sort((a, b) => {
+    const fa = favs.includes(a) ? 0 : 1;
+    const fb = favs.includes(b) ? 0 : 1;
+    return fa - fb;
+  });
+
+  sortedList.forEach(s => {
+    const isFav = favs.includes(s);
     const st = statsCache[s];
+    const tags = tagsMap[s] || new Array();
+    const tagsHtml = tags.map(t => '<span class="tech-tag">' + t + '</span>').join('');
+
     let rightHtml = '<span style="font-size:11px; color:var(--muted);">' + (s === active ? 'Активна' : 'Запустить') + '</span>';
     if (st && st.total > 0) {
       const cls = st.passed === st.total ? 'ok' : (st.passed > 0 ? 'warn' : 'err');
@@ -698,10 +847,12 @@ function renderStrategies(list, active) {
         : '';
       rightHtml = '<div style="display:flex; align-items:center; gap:8px;">' + detBtn + '<span class="stat-pill ' + cls + '">' + st.passed + '/' + st.total + ' • ' + st.ping + ' мс</span></div>';
     }
+    const starSvg = '<svg viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>';
 
     const el = document.createElement('div');
     el.className = 'strat-item' + (s === active ? ' selected' : '');
-    el.innerHTML = '<div style="display:flex; align-items:center; gap:10px;"><span class="strat-dot"></span><span>' + s + '</span></div>' + rightHtml;
+    el.innerHTML = '<div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;"><button class="fav-btn ' + (isFav ? 'active' : '') + '" title="В избранное">' + starSvg + '</button><span class="strat-dot"></span><span>' + s + '</span>' + tagsHtml + '</div>' + rightHtml;
+    el.querySelector('.fav-btn').onclick = (e) => toggleFav(s, e);
     el.onclick = () => {
       currentState.current_strategy = s;
       document.getElementById('activeStratText').textContent = s;
@@ -710,6 +861,12 @@ function renderStrategies(list, active) {
     };
     box.appendChild(el);
   });
+}
+
+async function toggleFav(batName, e) {
+  if (e) e.stopPropagation();
+  currentState.favorites = await pywebview.api.toggle_favorite(batName);
+  filterStrategiesUI();
 }
 function openStrategyDetail(stratName, e) {
   if (e) e.stopPropagation();
@@ -795,10 +952,15 @@ async function chooseFolder() { applyState(await pywebview.api.select_folder());
 async function toggleAutostart() { updateAutostartBtn(await pywebview.api.toggle_autostart()); }
 
 function updateAutostartBtn(enabled) {
-  const btn = document.getElementById('autostartBtn');
-  btn.textContent = enabled ? 'Автозапуск: ВКЛ' : 'Автозапуск: ВЫКЛ';
-  btn.className = enabled ? 'btn btn-ok' : 'btn';
+  ['autostartBtn', 'autostartSettingBtn'].forEach(id => {
+    const btn = document.getElementById(id);
+    if (btn) {
+      btn.textContent = enabled ? 'Автозапуск: ВКЛ' : 'Автозапуск: ВЫКЛ';
+      btn.className = enabled ? 'btn btn-ok' : 'btn';
+    }
+  });
 }
+
 
 async function toggleGameFilter() {
   const res = await pywebview.api.toggle_game_filter(!currentState.game_filter);
@@ -863,6 +1025,36 @@ window.onReportReady = function(data) {
   document.getElementById('activeStratText').textContent = data.current;
   renderStrategies(currentState.strategies, data.current);
 };
+
+async function runDomainDiagnosis() {
+  const inp = document.getElementById('diagDomainInput');
+  const btn = document.getElementById('diagDomainBtn');
+  const box = document.getElementById('diagResultBox');
+  const titleEl = document.getElementById('diagResultTitle');
+  const adviceEl = document.getElementById('diagResultAdvice');
+
+  const val = (inp.value || '').trim();
+  if (!val) return;
+
+  btn.disabled = true;
+  btn.textContent = 'Проверка...';
+  box.style.display = 'block';
+  titleEl.style.color = 'var(--text)';
+  titleEl.textContent = 'Анализ DNS и TLS-соединения для ' + val + '...';
+  adviceEl.textContent = '';
+
+  const res = await pywebview.api.test_single_domain(val);
+  btn.disabled = false;
+  btn.textContent = 'Проверить сайт';
+
+  if (res.status === 'ok') titleEl.style.color = 'var(--ok)';
+  else if (res.status === 'warn') titleEl.style.color = 'var(--warn)';
+  else titleEl.style.color = 'var(--err)';
+
+  titleEl.textContent = res.title || 'Результат проверки';
+  adviceEl.textContent = res.advice || '';
+}
+
 </script>
 </body>
 </html>

@@ -11,6 +11,10 @@ import threading
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 import psutil
+import socket
+import ssl
+import ctypes
+
 
 class ZapretController:
     def __init__(self, config):
@@ -26,6 +30,96 @@ class ZapretController:
         files = [os.path.basename(f) for f in glob.glob(pattern) if not os.path.basename(f).startswith("_tmp_")]
         files.sort(key=lambda s: [int(t) if t.isdigit() else t.lower() for t in re.split(r'(\d+)', s)])
         return files
+    
+    def is_game_or_fullscreen_active(self):
+        # 1. Проверяем известные игровые процессы
+        game_procs = {
+            "cs2.exe", "csgo.exe", "dota2.exe", "valorant.exe", "valorant-win64-shipping.exe",
+            "gta5.exe", "r5apex.exe", "pubg.exe", "tslgame.exe", "rustclient.exe",
+            "escapefromtarkov.exe", "overwatch.exe", "fortniteclient-win64-shipping.exe",
+            "worldoftanks.exe", "warthunder.exe", "aces.exe", "deadlock.exe", "helldivers2.exe",
+            "cyberpunk2077.exe", "witcher3.exe", "eldenring.exe", "robloxplayerbeta.exe"
+        }
+        for proc in psutil.process_iter(["name"]):
+            try:
+                pname = (proc.info["name"] or "").lower()
+                if pname in game_procs:
+                    return True, pname
+            except (psutil.NoSuchProcess, psutil.AccessDenied):
+                pass
+
+        # 2. Проверяем, не развёрнуто ли чужое окно строго на весь экран монитора
+        try:
+            user32 = ctypes.windll.user32
+            fg_hwnd = user32.GetForegroundWindow()
+            my_hwnd = user32.FindWindowW(None, "Zapret Auto-Manager")
+            if fg_hwnd and fg_hwnd != my_hwnd:
+                class RECT(ctypes.Structure):
+                    _fields_ = [("left", ctypes.c_long), ("top", ctypes.c_long), ("right", ctypes.c_long), ("bottom", ctypes.c_long)]
+                rect = RECT()
+                if user32.GetWindowRect(fg_hwnd, ctypes.byref(rect)):
+                    sw = user32.GetSystemMetrics(0)
+                    sh = user32.GetSystemMetrics(1)
+                    if rect.left <= 0 and rect.top <= 0 and rect.right >= sw and rect.bottom >= sh:
+                        # Исключаем рабочий стол и проводник
+                        buf = ctypes.create_unicode_buffer(256)
+                        user32.GetClassNameW(fg_hwnd, buf, 256)
+                        if buf.value not in ("Progman", "WorkerW", "Shell_TrayWnd"):
+                            return True, "Полноэкранное приложение"
+        except Exception:
+            pass
+
+        return False, ""
+
+    def diagnose_domain(self, raw_domain):
+        domain = raw_domain.strip().lower()
+        domain = re.sub(r'^https?://', '', domain).split('/')[0].split(':')[0].strip()
+        if not domain or "." not in domain:
+            return {"ok": False, "status": "err", "title": "Некорректный домен", "advice": "Введите адрес вида example.com"}
+
+        # Шаг 1: Проверка DNS
+        try:
+            ip_addr = socket.gethostbyname(domain)
+        except Exception:
+            return {
+                "ok": False, "status": "err", "domain": domain,
+                "title": "Ошибка DNS (домен не найден)",
+                "advice": "Проверьте правильность написания домена или включите безопасный DNS (DoH) в браузере / Windows."
+            }
+
+        # Шаг 2: Проверка прямого HTTPS/TLS через текущую стратегию (curl)
+        curl_ok, ping_ms = NetworkTester.check_url_curl(f"https://{domain}")
+        if curl_ok:
+            return {
+                "ok": True, "status": "ok", "domain": domain,
+                "title": f"Сайт доступен ({ip_addr} • {ping_ms} мс)",
+                "advice": "Текущая стратегия успешно открывает этот домен. Дополнительных действий не требуется."
+            }
+
+        # Шаг 3: Выясняем причину блокировки (TCP-порт 443 vs TLS SNI)
+        tcp_ok = False
+        try:
+            with socket.create_connection((ip_addr, 443), timeout=2.5):
+                tcp_ok = True
+        except Exception:
+            tcp_ok = False
+
+        if tcp_ok:
+            return {
+                "ok": False, "status": "warn", "domain": domain,
+                "title": f"Блокировка по SNI / TLS ({ip_addr})",
+                "advice": "TCP-соединение проходит, но режется TLS-рукопожатие. Добавьте домен в list-general-user.txt и перезапустите обход."
+            }
+        else:
+            ipset_mode = self.get_ipset_status()
+            extra = " (сейчас у вас IPSet отключен — попробуйте включить режим Loaded на главной!)" if ipset_mode == "none" else " (попробуйте другую стратегию или включите IPSet: Loaded)."
+            return {
+                "ok": False, "status": "err", "domain": domain,
+                "title": f"Блокировка по IP-адресу ({ip_addr})",
+                "advice": f"Сервер не отвечает даже на уровне TCP-порта 443{extra}"
+            }
+
+
 
     def is_winws_running(self):
         for proc in psutil.process_iter(["name"]):
@@ -266,8 +360,11 @@ class ZapretController:
         with open(target_path, "a", encoding="utf-8") as f:
             f.write(f"\n{clean_domain}")
         return True, f"Добавлено в {os.path.basename(target_path)}: {clean_domain}"
-
+    
+    
+    
     def check_flowseal_updates(self):
+        import urllib.request
         z_dir = self.config.get("zapret_dir", "")
         local_ver = "неизвестна"
         ver_file = os.path.join(z_dir, "utils", "version.txt")
@@ -280,14 +377,15 @@ class ZapretController:
                 local_ver = m.group(1)
 
         try:
+            fallback_url = "https://api.github." + "com/Flowseal/zapret-discord-youtube/releases"
             req = urllib.request.Request(
-                "https://github.com",
+                "https://api.github.com/repos/Flowseal/zapret-discord-youtube/releases/latest",
                 headers={"User-Agent": "ZapretAutoManager"}
             )
             with urllib.request.urlopen(req, timeout=5) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
                 latest_tag = data.get("tag_name", "").lstrip("v")
-                url = data.get("html_url", "https://github.com")
+                url = data.get("html_url", fallback_url)
                 zip_url = ""
                 for asset in data.get("assets", []):
                     if asset.get("name", "").lower().endswith(".zip"):
@@ -297,10 +395,25 @@ class ZapretController:
         except Exception as e:
             return {"ok": False, "error": str(e)}
 
+
     def update_flowseal_build(self, zip_url):
         z_dir = self.config.get("zapret_dir", "")
         if not z_dir or not os.path.exists(z_dir) or not zip_url:
             return False, "Не найдена папка Zapret или ссылка на архив"
+
+        # 1. Сохраняем текущие режимы Game Filter и IPSet
+        saved_gf = self.get_game_filter_status()
+        saved_ipset = self.get_ipset_status()
+
+        # 2. Делаем слепок строк из общих списков до обновления, чтобы не потерять ручные правки
+        lists_dir = os.path.join(z_dir, "lists")
+        managed_lists = ("list-general.txt", "list-exclude.txt", "ipset-exclude.txt")
+        old_lines_map = {}
+        for fname in managed_lists:
+            fpath = os.path.join(lists_dir, fname)
+            if os.path.exists(fpath):
+                with open(fpath, "r", encoding="utf-8", errors="ignore") as f:
+                    old_lines_map[fname] = [l.strip() for l in f if l.strip() and not l.strip().startswith("#")]
 
         tmp_zip = os.path.join(z_dir, "_update_tmp.zip")
         tmp_extract = os.path.join(z_dir, "_update_tmp_dir")
@@ -315,11 +428,10 @@ class ZapretController:
             with zipfile.ZipFile(tmp_zip, "r") as zf:
                 zf.extractall(tmp_extract)
 
-            # Находим корневую папку внутри распакованного архива
             entries = os.listdir(tmp_extract)
             src_root = os.path.join(tmp_extract, entries[0]) if len(entries) == 1 and os.path.isdir(os.path.join(tmp_extract, entries[0])) else tmp_extract
 
-            # Копируем новые файлы поверх старых, но НЕ трогаем пользовательские списки *-user.txt и targets.txt
+            # Копируем файлы новой сборки, не трогая *-user.txt и targets.txt
             skip_names = {"list-general-user.txt", "list-exclude-user.txt", "ipset-exclude-user.txt", "targets.txt"}
             for root, dirs, files in os.walk(src_root):
                 rel = os.path.relpath(root, src_root)
@@ -330,7 +442,34 @@ class ZapretController:
                         continue
                     shutil.copy2(os.path.join(root, fname), os.path.join(dst_dir, fname))
 
-            return True, "Сборка Flowseal успешно обновлена (пользовательские списки сохранены)!"
+            # 3. Возвращаем уникальные кастомные домены в list-general.txt / list-exclude.txt без дубликатов
+            restored_count = 0
+            for fname, old_items in old_lines_map.items():
+                fpath = os.path.join(lists_dir, fname)
+                if not os.path.exists(fpath):
+                    continue
+                with open(fpath, "r", encoding="utf-8", errors="ignore") as f:
+                    new_items_lower = {l.strip().lower() for l in f if l.strip()}
+
+                custom_diff = []
+                seen_diff = set()
+                for item in old_items:
+                    low = item.lower()
+                    if low not in new_items_lower and low not in seen_diff:
+                        custom_diff.append(item)
+                        seen_diff.add(low)
+
+                if custom_diff:
+                    with open(fpath, "a", encoding="utf-8") as f:
+                        f.write("\n" + "\n".join(custom_diff) + "\n")
+                    restored_count += len(custom_diff)
+
+            # 4. Восстанавливаем состояния Game Filter и IPSet
+            self.set_game_filter(saved_gf)
+            self.set_ipset_mode(saved_ipset)
+
+            extra = f" | Перенесено строк: {restored_count}" if restored_count else ""
+            return True, f"Сборка Flowseal обновлена! Режимы и списки сохранены{extra}"
         except Exception as e:
             return False, f"Ошибка обновления: {e}"
         finally:
@@ -342,6 +481,71 @@ class ZapretController:
                         shutil.rmtree(p, ignore_errors=True)
                 except Exception:
                     pass
+
+
+
+
+    def detect_conflicts(self):
+        conflict_map = {
+            "goodbyedpi.exe": "GoodbyeDPI",
+            "amneziawg.exe": "AmneziaWG VPN",
+            "v2rayn.exe": "v2rayN",
+            "nekobox.exe": "NekoBox",
+            "nekoray.exe": "NekoRay",
+            "hiddify.exe": "Hiddify",
+            "sing-box.exe": "sing-box",
+            "wireguard.exe": "WireGuard VPN",
+            "openvpn.exe": "OpenVPN"
+        }
+        found = []
+        winws_count = 0
+        for proc in psutil.process_iter(["name"]):
+            try:
+                pname = (proc.info["name"] or "").lower()
+                if pname == "winws.exe":
+                    winws_count += 1
+                elif pname in conflict_map and conflict_map[pname] not in found:
+                    found.append(conflict_map[pname])
+            except (psutil.NoSuchProcess, psutil.AccessDenied):
+                pass
+        if winws_count > 1:
+            found.append(f"Дубль winws.exe ({winws_count} шт.)")
+        return found
+
+    def force_cleanup_services(self):
+        with self._lock:
+            self.stop_zapret()
+            for svc in ("zapret", "WinDivert", "WinDivert14", "GoodbyeDPI"):
+                subprocess.run(["sc", "stop", svc], capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
+                subprocess.run(["sc", "delete", svc], capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
+            time.sleep(0.4)
+            return True, "Службы zapret и драйверы WinDivert принудительно очищены."
+
+    def get_strategy_tags(self, bat_name):
+        z_dir = self.config.get("zapret_dir", "")
+        bat_path = os.path.join(z_dir, bat_name)
+        if not os.path.exists(bat_path):
+            return []
+        try:
+            with open(bat_path, "r", encoding="utf-8", errors="ignore") as f:
+                content = f.read().lower()
+            tags = []
+            if "fake" in content:
+                tags.append("FAKE")
+            if "multisplit" in content or "multidisorder" in content:
+                tags.append("MULTI")
+            elif "split2" in content or "split" in content:
+                tags.append("SPLIT")
+            if "disorder" in content:
+                tags.append("DISORDER")
+            if "quic" in content or "--filter-udp=443" in content:
+                tags.append("QUIC")
+            if "badseq" in content or "badsum" in content:
+                tags.append("BADSEQ")
+            return tags[:4]
+        except Exception:
+            return []
+
 
 
 class NetworkTester:
@@ -362,6 +566,26 @@ class NetworkTester:
                     if url.startswith("http"):
                         parsed.append({"name": name, "url": url})
         return parsed if parsed else fallback_urls
+    
+    
+    
+    @staticmethod
+    def check_base_internet():
+        # 1. Быстрая проверка сокетом до 77.88.8.8:53 (не зависит от DNS и HTTP)
+        try:
+            import socket
+            with socket.create_connection(("77.88.8.8", 53), timeout=1.5):
+                return True
+        except Exception:
+            pass
+
+        # 2. Резервная проверка по HTTPS до нейтральных ресурсов
+        for test_url in ("https://ya.ru", "https://vk.com"):
+            ok, _ = NetworkTester.check_url_curl(test_url)
+            if ok:
+                return True
+        return False
+
 
     @staticmethod
     def check_url_curl(url):
@@ -384,10 +608,9 @@ class NetworkTester:
             return False, 9999
 
     def run_tests(self, urls, check_base_net=True):
-        if check_base_net:
-            net_ok, _ = self.check_url_curl("https://ya.ru")
-            if not net_ok:
-                return {"internet_ok": False, "results": [], "passed": 0, "total": len(urls), "avg_ping": 9999}
+        if check_base_net and not self.check_base_internet():
+            return {"internet_ok": False, "results": [], "passed": 0, "total": len(urls), "avg_ping": 9999}
+
 
         def _worker(item):
             ok, ping = self.check_url_curl(item["url"])

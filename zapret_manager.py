@@ -7,7 +7,7 @@ import threading
 import subprocess
 import time
 from datetime import datetime, timedelta
-
+from version import APP_VERSION
 import webview
 from PIL import Image, ImageDraw
 import pystray
@@ -22,7 +22,6 @@ else:
     RESOURCE_DIR = BASE_DIR
 
 CONFIG_FILE = os.path.join(BASE_DIR, "zapret_manager_config.json")
-APP_VERSION = "0.5.0"
 PORT_FILE = os.path.join(BASE_DIR, ".instance_port")
 MUTEX_NAME = "Global\\ZapretAutoManager_SingleInstance_Mutex"
 TASK_NAME = "ZapretAutoManagerStartup"
@@ -31,6 +30,8 @@ _APP_MUTEX = None
 DEFAULT_CONFIG = {
     "zapret_dir": "",
     "current_strategy": "",
+    "favorites": [],
+    "game_mode_pause": True,
     "last_full_check": "",
     "check_updates": True,
     "ping_ttl_minutes": 30,
@@ -80,6 +81,11 @@ class WebApi:
             username = os.getlogin()
         except Exception:
             username = os.environ.get("USERNAME", "Пользователь")
+
+        strats = self._app.controller.get_strategies()
+        tags_map = {s: self._app.controller.get_strategy_tags(s) for s in strats}
+        detect_conf = self._app.config.get("detect_conflicts", True)
+
         return {
             "username": username,
             "app_version": APP_VERSION,
@@ -90,13 +96,26 @@ class WebApi:
             "autostart": self._app.is_autostart_enabled(),
             "check_updates": self._app.config.get("check_updates", True),
             "ping_ttl_minutes": self._app.config.get("ping_ttl_minutes", 30),
+            "detect_conflicts": detect_conf,
             "game_filter": self._app.controller.get_game_filter_status(),
             "ipset_mode": self._app.controller.get_ipset_status(),
-            "strategies": self._app.controller.get_strategies(),
+            "strategies": strats,
+            "strategy_tags": tags_map,
+            "game_mode_pause": self._app.config.get("game_mode_pause", True),
+            "favorites": self._app.config.get("favorites", []),
+            "conflicts": self._app.controller.detect_conflicts() if detect_conf else [],
             "stats": self._app.config.get("strategy_stats", {}),
             "running": self._app.controller.is_winws_running(),
             "logs": self._app.logs[-100:]
         }
+
+
+    def set_detect_conflicts(self, val):
+        self._app.config["detect_conflicts"] = bool(val)
+        self._app.save_config()
+        if not val:
+            self._app._js("window.onConflictsUpdate && window.onConflictsUpdate([])")
+        return True
 
 
     def set_check_updates(self, val):
@@ -108,6 +127,15 @@ class WebApi:
         self._app.config["ping_ttl_minutes"] = int(minutes)
         self._app.save_config()
         return True
+    
+    def set_game_mode_pause(self, val):
+        self._app.config["game_mode_pause"] = bool(val)
+        self._app.save_config()
+        return True
+
+    def test_single_domain(self, domain):
+        return self._app.controller.diagnose_domain(domain)
+
 
 
     def select_folder(self):
@@ -206,6 +234,16 @@ class WebApi:
 
     def run_full_check(self):
         self._app.start_check(force_full=True)
+        
+    def toggle_favorite(self, bat_name):
+        favs = self._app.config.setdefault("favorites", [])
+        if bat_name in favs:
+            favs.remove(bat_name)
+        else:
+            favs.append(bat_name)
+        self._app.save_config()
+        return favs
+
 
     def stop_check(self):
         self._app.stop_requested = True
@@ -371,7 +409,44 @@ class WebApi:
         except Exception:
             pass
         
-        
+
+
+    def native_resize(self, edge):
+        if not self._app.window:
+            return
+        edge_map = {
+            "left": 10,        # HTLEFT
+            "right": 11,       # HTRIGHT
+            "top": 12,         # HTTOP
+            "top-left": 13,    # HTTOPLEFT
+            "top-right": 14,   # HTTOPRIGHT
+            "bottom": 15,      # HTBOTTOM
+            "bottom-left": 16, # HTBOTTOMLEFT
+            "bottom-right": 17 # HTBOTTOMRIGHT
+        }
+        ht = edge_map.get(edge)
+        if not ht:
+            return
+        try:
+            user32 = ctypes.windll.user32
+            hwnd = user32.FindWindowW(None, "Zapret Auto-Manager")
+            if not hwnd or user32.IsZoomed(hwnd):
+                return
+
+            cur_tid = ctypes.windll.kernel32.GetCurrentThreadId()
+            win_tid = user32.GetWindowThreadProcessId(hwnd, None)
+            if cur_tid != win_tid:
+                user32.AttachThreadInput(cur_tid, win_tid, True)
+            user32.ReleaseCapture()
+            if cur_tid != win_tid:
+                user32.AttachThreadInput(cur_tid, win_tid, False)
+
+            user32.SendMessageW(hwnd, 0x00A1, ht, 0)  # WM_NCLBUTTONDOWN
+        except Exception:
+            pass
+
+
+
     def native_drag(self):
         if not self._app.window:
             return
@@ -630,16 +705,26 @@ class BackendApp:
             while True:
                 running = self.controller.is_winws_running()
                 self._js(f"window.onStatusUpdate && window.onStatusUpdate({'true' if running else 'false'})")
+
+                if self.config.get("detect_conflicts", True):
+                    conflicts = self.controller.detect_conflicts()
+                    self._js(f"window.onConflictsUpdate && window.onConflictsUpdate({json.dumps(conflicts, ensure_ascii=False)})")
+                else:
+                    self._js("window.onConflictsUpdate && window.onConflictsUpdate([])")
+
                 last_str = self.config.get("last_full_check", "")
                 if last_str and not self.is_testing:
                     try:
                         if datetime.now() - datetime.fromisoformat(last_str) >= timedelta(days=3):
+                            if self.config.get("game_mode_pause", True):
+                                in_game, _ = self.controller.is_game_or_fullscreen_active()
+                                if in_game:
+                                    continue
                             self.log("Прошло 3 дня. Плановый подбор стратегий...", "info")
                             self.start_check(force_full=True)
                     except Exception:
                         pass
-                threading.Event().wait(2.5)
-        threading.Thread(target=_loop, daemon=True).start()
+
 
     def start_instance_listener(self):
         def _listen():
@@ -679,7 +764,7 @@ class BackendApp:
                     if latest_app and latest_app != APP_VERSION and latest_app not in ("release", "newrelease", "UI-update"):
                         updates.append({
                             "title": f"Доступно обновление Zapret Auto-Manager (v{latest_app})",
-                            "url": data.get("html_url", "https://github.com/Reduality23/zapret-tool/releases")
+                            "url": data.get("html_url", "https://api.github.com/Reduality23/zapret-tool/releases")
                         })
             except Exception:
                 pass
@@ -729,6 +814,21 @@ class BackendApp:
             except Exception:
                 pass
         os._exit(0)
+        
+        
+    def _wait_for_internet(self):
+        if self.tester.check_base_internet():
+            return True
+        self.log("Сеть недоступна. Ожидание восстановления интернета...", "err", toast=True)
+        self._js("window.onTestState && window.onTestState(true, 0, 'Ожидание интернета...')")
+        while not self.stop_requested:
+            time.sleep(3.0)
+            if self.tester.check_base_internet():
+                self.log("Интернет восстановлен! Продолжаю работу...", "ok", toast=True)
+                time.sleep(1.0)
+                return True
+        return False
+
 
 
 if __name__ == "__main__":
@@ -768,6 +868,8 @@ if __name__ == "__main__":
         if app.config.get("zapret_dir") and os.path.exists(app.config["zapret_dir"]):
             app.start_check(force_full=False)
         threading.Timer(6.0, app.sniffer.start).start()
+        threading.Timer(4.0, app.check_all_updates_silent).start()
+
 
     win.events.loaded += on_loaded
     webview.start(debug=False)
